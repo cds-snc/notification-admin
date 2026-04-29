@@ -333,7 +333,7 @@
   background-size: auto 175%;
   background-position: right 0.75rem bottom 75%;
   z-index: -1;
-  @apply bg-(--image-tryRte) bg-no-repeat;
+  @apply bg-(image:--background-image-tryRte) bg-no-repeat;
 }
 @container (width < 680px) {
   .toolbar.markdown-mode:after {
