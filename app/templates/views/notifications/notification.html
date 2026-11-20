@@ -45,7 +45,13 @@
             {{ _('was scheduled') if scheduled_for else _('was sent') }}
           {% endif %}
         {% endif %}
-        {% if scheduled_in_future %}
+        {% if scheduled_for and just_sent %}
+          {# The user has just scheduled this themselves, so don't tell them who scheduled it #}
+        {% elif scheduled_for and created_by %}
+          {{ _('by') }} {{ created_by.name }}
+        {% elif scheduled_for and key_name %}
+          {{ _('by API key') }} ‘{{ key_name }}’
+        {% elif scheduled_in_future %}
         {% elif job and job.original_file_name != 'Report' %}
           {% set destination =
             {'letter': _('an address'), 'email': _('an email address'), 'sms': _('a phone number')} %}
@@ -128,7 +134,7 @@
       </div>
     {% elif template.template_type == 'sms' %}
       {{ ajax_block(partials, updates_url, 'status', finished=finished) }}
-      {% if config['FF_USE_BILLABLE_UNITS'] and billable_units %}
+      {% if billable_units %}
         <p class="text-small text-gray-700 flex items-center gap-2 border-b border-b-gray-700 pb-2 max-w-[464px]">
           <i aria-hidden="true" class="fa-solid fa-comment-dots"></i>
           {% if billable_units == 1 %}
