@@ -14,9 +14,7 @@ const getWordListInfo = (element) => {
   const style = element.getAttribute("style") || "";
   const level = Number(style.match(/level(\d+)/i)?.[1] || 1);
   const marker = Array.from(element.querySelectorAll("[style]")).find((child) =>
-    (child.getAttribute("style") || "")
-      .toLowerCase()
-      .includes("mso-list:ignore"),
+    /mso-list:\s*ignore/i.test(child.getAttribute("style") || ""),
   );
   const markerText = marker?.textContent.trim() || "";
   const ordered = /^\d+[.)]/.test(markerText);
@@ -25,7 +23,7 @@ const getWordListInfo = (element) => {
     level,
     marker,
     ordered,
-    prefix: ordered ? `${markerText.match(/^\d+/)[0]}. ` : "- ",
+    prefix: ordered ? "1. " : "- ",
   };
 };
 
@@ -37,7 +35,10 @@ const isBlockElement = (element) =>
 const renderInline = (node, context = {}, skipNode = null) => {
   if (node === skipNode) return "";
   if (node.nodeType === Node.TEXT_NODE) {
-    return escapeMarkdownText(node.nodeValue || "");
+    // Word wraps HTML source lines; only explicit <br> elements are line breaks.
+    return escapeMarkdownText(
+      (node.nodeValue || "").replace(/[ \t\r\n\f]+/g, " "),
+    );
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return "";
   if (/^(SCRIPT|STYLE|XML)$/.test(node.tagName)) return "";
@@ -55,6 +56,8 @@ const renderInline = (node, context = {}, skipNode = null) => {
   const content = Array.from(node.childNodes)
     .map((child) => renderInline(child, { bold, italic }, skipNode))
     .join("");
+
+  if (!content.trim()) return content;
 
   let formatted = content;
   // Word bookmarks are <a name="..."> without an href; keep only their text
@@ -86,15 +89,19 @@ const headingLevel = (element) => {
 };
 
 const renderList = (list, depth = 0) => {
-  const ordered = list.tagName === "OL";
-  const start = Number(list.getAttribute("start") || 1);
+  const type = list.getAttribute("type") || "1";
+  const listStyle = list.style.listStyleType || "decimal";
+  const ordered =
+    list.tagName === "OL" &&
+    type === "1" &&
+    /^decimal(?:-leading-zero)?$/.test(listStyle);
   const items = Array.from(list.children).filter(
     (child) => child.tagName === "LI",
   );
 
   return items
-    .map((item, index) => {
-      const marker = ordered ? `${start + index}. ` : "- ";
+    .map((item) => {
+      const marker = ordered ? "1. " : "- ";
       const content = [];
       const nestedLists = [];
 
@@ -120,7 +127,7 @@ const renderList = (list, depth = 0) => {
       );
       if (!itemContent) return nestedItems;
 
-      return [`${"  ".repeat(depth)}${marker}${itemContent}`, ...nestedItems];
+      return [`${"   ".repeat(depth)}${marker}${itemContent}`, ...nestedItems];
     })
     .flat()
     .join("\n");
@@ -152,12 +159,14 @@ const renderBlocks = (container) => {
     if (isWordListParagraph(node)) {
       const { level, marker, prefix, ordered } = getWordListInfo(node);
       const kind = ordered ? "ordered" : "bullet";
-      if (wordListKind && wordListKind !== kind) flushWordList();
-      wordListKind = kind;
+      if (level === 1) {
+        if (wordListKind && wordListKind !== kind) flushWordList();
+        wordListKind = kind;
+      }
       const content = renderInline(node, {}, marker).trim();
       if (!content) return;
       wordList.push(
-        `${"  ".repeat(Math.max(0, level - 1))}${prefix}${content}`,
+        `${"   ".repeat(Math.max(0, level - 1))}${prefix}${content}`,
       );
       return;
     }
