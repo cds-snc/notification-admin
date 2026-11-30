@@ -115,7 +115,7 @@ line4`;
     RichTextEditor.Components.Editor().then(($editor) => {
       cy.wrap($editor).trigger("paste", {
         clipboardData: {
-          getData: () => plainText,
+          getData: (type) => (type === "text/plain" ? plainText : ""),
           types: ["text/plain"],
         },
       });
@@ -125,11 +125,12 @@ line4`;
     RichTextEditor.Components.Editor().then(($editor) => {
       // Should have proper paragraph and line break structure
       const paragraphs = $editor.find("p");
-      expect(paragraphs.length).to.be.greaterThan(0);
+      expect(paragraphs).to.have.length(3);
 
       // First paragraph should have a line break
       expect(paragraphs[0].innerHTML).to.include("<br");
     });
+    cy.get("#tiptap-editor").should("have.value", plainText);
   });
 
   it("handles pasting markdown with variables and line breaks", () => {
@@ -146,7 +147,7 @@ line3`;
     RichTextEditor.Components.Editor().then(($editor) => {
       cy.wrap($editor).trigger("paste", {
         clipboardData: {
-          getData: () => markdownWithVars,
+          getData: (type) => (type === "text/plain" ? markdownWithVars : ""),
           types: ["text/plain"],
         },
       });
@@ -165,6 +166,7 @@ line3`;
       expect(html).to.include('data-type="variable"');
       expect(html).to.include("email");
     });
+    cy.get("#tiptap-editor").should("have.value", markdownWithVars);
   });
 
   it("copies editor content without backslash artifacts", () => {
