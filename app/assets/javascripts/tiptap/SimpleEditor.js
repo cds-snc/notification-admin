@@ -1,4 +1,10 @@
-import React, { useState, useCallback, useRef, useEffect, useLayoutEffect } from "react";
+import React, {
+  useState,
+  useCallback,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+} from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { DOMParser } from "@tiptap/pm/model";
 import MenuBar from "./MenuBar";
@@ -876,7 +882,9 @@ const SimpleEditor = ({
     const { value, selectionStart, selectionEnd } = textarea;
     const pastedContent = markdown.replace(/^(\s*)>/gm, "$1^");
     const nextValue =
-      value.slice(0, selectionStart) + pastedContent + value.slice(selectionEnd);
+      value.slice(0, selectionStart) +
+      pastedContent +
+      value.slice(selectionEnd);
     const caret = selectionStart + pastedContent.length;
     if (nextValue === markdownValue) {
       textarea.setSelectionRange(caret, caret);
