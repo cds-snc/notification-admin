@@ -429,6 +429,19 @@ describe("Markdown entering and pasting tests", () => {
   });
 
   context("Pasting Word content in Markdown mode", () => {
+    it("keeps cleared content empty after a converted paste", () => {
+      mountEditor("", "markdown");
+      RichTextEditor.Components.MarkdownEditor().should("be.enabled").trigger("paste", {
+        clipboardData: {
+          getData: (type) => type === "text/html" ? "<p><b>bold</b></p>" : "bold",
+        },
+      });
+      RichTextEditor.Components.MarkdownEditor().should("have.value", "**bold**").clear();
+      cy.get("#template-content").should("have.value", "");
+      RichTextEditor.Components.ViewMarkdownButton().click();
+      RichTextEditor.Components.Editor().should("have.text", "");
+    });
+
     it("converts mixed nested lists without source markers, tabs or blank lines", () => {
       mountEditor("", "markdown");
       const rows = [

@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useEffect } from "react";
+import React, { useState, useCallback, useRef, useEffect, useLayoutEffect } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { DOMParser } from "@tiptap/pm/model";
 import MenuBar from "./MenuBar";
@@ -105,6 +105,7 @@ const SimpleEditor = ({
     initialMode === "markdown",
   );
   const [markdownValue, setMarkdownValue] = useState(initialContent || "");
+  const pendingMarkdownCaretRef = useRef(null);
   const hasTrackedEditRef = useRef({ rte: false, markdown: false }); // GA: fire editor_content_changed once per mode per page load
   const shortcutHintId = labelId
     ? `${labelId}-shortcut-hint`
@@ -855,6 +856,14 @@ const SimpleEditor = ({
     }
   };
 
+  useLayoutEffect(() => {
+    const pending = pendingMarkdownCaretRef.current;
+    if (pending) {
+      pending.textarea.setSelectionRange(pending.position, pending.position);
+      pendingMarkdownCaretRef.current = null;
+    }
+  }, [markdownValue]);
+
   const onMarkdownPaste = (event) => {
     if (isSms) return;
 
@@ -864,13 +873,17 @@ const SimpleEditor = ({
 
     event.preventDefault();
     const textarea = event.currentTarget;
-    textarea.setRangeText(
-      markdown.replace(/^(\s*)>/gm, "$1^"),
-      textarea.selectionStart,
-      textarea.selectionEnd,
-      "end",
-    );
-    updateMarkdownContent(textarea.value);
+    const { value, selectionStart, selectionEnd } = textarea;
+    const pastedContent = markdown.replace(/^(\s*)>/gm, "$1^");
+    const nextValue =
+      value.slice(0, selectionStart) + pastedContent + value.slice(selectionEnd);
+    const caret = selectionStart + pastedContent.length;
+    if (nextValue === markdownValue) {
+      textarea.setSelectionRange(caret, caret);
+    } else {
+      pendingMarkdownCaretRef.current = { textarea, position: caret };
+    }
+    updateMarkdownContent(nextValue);
   };
 
   const onMarkdownKeyDown = (event) => {
