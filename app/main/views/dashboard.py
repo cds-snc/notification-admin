@@ -1,9 +1,10 @@
 import calendar
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from itertools import groupby
 
+from dateutil import parser
 from flask import (
     abort,
     current_app,
@@ -317,31 +318,28 @@ def monthly(service_id):
         months = (format_monthly_stats_to_list(monthly_data["data"]),)
         monthly_data_aggregate = combine_daily_to_monthly(todays_data, months[0], "redis")
 
-    # TODO FF_USE_BILLABLE_UNITS removal - Fetch and attach SMS billable units per month when FF is enabled
-    use_billable_units = current_app.config.get("FF_USE_BILLABLE_UNITS", False)
-    if use_billable_units:
-        billing_units = billing_api_client.get_billable_units(service_id, year)
-        sms_billable_units_by_month = {}
-        for entry in billing_units:
-            if entry.get("notification_type") == "sms":
-                month_name = entry["month"]
-                sms_billable_units_by_month[month_name] = sms_billable_units_by_month.get(month_name, 0) + entry["billing_units"]
-        for month in monthly_data_aggregate:
-            month["sms_billable_units"] = sms_billable_units_by_month.get(month["name"], 0)
+    billing_units = billing_api_client.get_billable_units(service_id, year)
+    sms_billable_units_by_month = {}
+    for entry in billing_units:
+        if entry.get("notification_type") == "sms":
+            month_name = entry["month"]
+            sms_billable_units_by_month[month_name] = sms_billable_units_by_month.get(month_name, 0) + entry["billing_units"]
+    for month in monthly_data_aggregate:
+        month["sms_billable_units"] = sms_billable_units_by_month.get(month["name"], 0)
 
-        # For the annual overview box, use the same data source as the dashboard
-        # (Redis / annual-limit-stats API) so both pages show a consistent number.
-        # The billing API uses a different data source and may differ from the limit-tracking count.
-        if year == current_financial_year:
-            # Use the same daily stats function as the dashboard so that today's SMS total
-            # is counted in billable units (fragments), not raw message counts.  This ensures
-            # the annual SMS figure on the usage page is identical to the dashboard total.
-            dashboard_totals_daily, _, _ = _get_daily_stats(service_id)
-            annual_from_limit_source = get_annual_data(service_id, dashboard_totals_daily)
-            annual_data_aggregate["sms"] = annual_from_limit_source["sms"]
-        else:
-            # For past years Redis has no data; billing API total is the best available
-            annual_data_aggregate["sms"] = sum(sms_billable_units_by_month.values())
+    # For the annual overview box, use the same data source as the dashboard
+    # (Redis / annual-limit-stats API) so both pages show a consistent number.
+    # The billing API uses a different data source and may differ from the limit-tracking count.
+    if year == current_financial_year:
+        # Use the same daily stats function as the dashboard so that today's SMS total
+        # is counted in billable units (fragments), not raw message counts.  This ensures
+        # the annual SMS figure on the usage page is identical to the dashboard total.
+        dashboard_totals_daily, _, _ = _get_daily_stats(service_id)
+        annual_from_limit_source = get_annual_data(service_id, dashboard_totals_daily)
+        annual_data_aggregate["sms"] = annual_from_limit_source["sms"]
+    else:
+        # For past years Redis has no data; billing API total is the best available
+        annual_data_aggregate["sms"] = sum(sms_billable_units_by_month.values())
 
     return render_template(
         "views/dashboard/monthly.html",
@@ -354,7 +352,6 @@ def monthly(service_id):
         annual_data=annual_data_aggregate,
         selected_year=year,
         current_financial_year=current_financial_year,
-        use_billable_units=use_billable_units,
     )
 
 
@@ -386,7 +383,7 @@ def aggregate_template_usage(template_statistics, sort_key="count"):
 
 def aggregate_notifications_stats(template_statistics, use_billable_units=False):
     template_statistics = filter_out_cancelled_stats(template_statistics)
-    # The API returns both 'count' and 'billable_units' fields when FF_USE_BILLABLE_UNITS is enabled.
+    # The API returns both 'count' and 'billable_units' fields.
     # Email notifications never have billable units (always 0), so always use 'count' for email.
     # Only use 'billable_units' for SMS when use_billable_units is True.
 
@@ -405,6 +402,86 @@ def aggregate_notifications_stats(template_statistics, use_billable_units=False)
             notifications[stat["template_type"]]["failed"] += count_value
 
     return notifications
+
+
+SCHEDULED_SENDS_DASHBOARD_LIMIT = 10
+
+
+def _scheduled_for_utc(scheduled_for):
+    scheduled_for = parser.parse(scheduled_for)
+    if scheduled_for.tzinfo:
+        scheduled_for = scheduled_for.astimezone(timezone.utc).replace(tzinfo=None)
+    return scheduled_for
+
+
+def get_scheduled_sends(scheduled_jobs, scheduled_notifications=()):
+    """Scheduled bulk sends and individual messages in one list, soonest first.
+
+    Jobs and notifications are normalised to the same shape so they're displayed consistently.
+    """
+    template_names = {}
+    if scheduled_jobs:
+        # Jobs only reference their template by id; the service's templates are cached
+        template_names = {template["id"]: template["name"] for template in current_service.all_templates}
+
+    scheduled_sends = [
+        {
+            "name": job["original_file_name"],
+            "url": url_for("main.view_job", service_id=current_service.id, job_id=job["id"]),
+            "scheduled_for": job["scheduled_for"],
+            "template_type": job.get("template_type"),
+            "template_name": template_names.get(job.get("template")),
+            "recipient_count": job.get("notification_count", 0),
+            "is_bulk": True,
+        }
+        for job in scheduled_jobs
+    ] + [
+        {
+            "name": notification["to"],
+            "url": url_for("main.view_notification", service_id=current_service.id, notification_id=notification["id"]),
+            "scheduled_for": notification["scheduled_for"],
+            "template_type": notification.get("notification_type"),
+            "template_name": (notification.get("template") or {}).get("name"),
+            "recipient_count": 1,
+            "is_bulk": False,
+        }
+        for notification in scheduled_notifications
+    ]
+    return sorted(scheduled_sends, key=lambda scheduled_send: _scheduled_for_utc(scheduled_send["scheduled_for"]))
+
+
+SCHEDULED_SENDS_PAGE_SIZE = 50
+
+
+@main.route("/services/<service_id>/scheduled-sends")
+@user_has_permissions()
+def view_scheduled_sends(service_id):
+    page = get_page_from_request()
+    if page is None or page < 1:
+        abort(404, "Invalid page argument ({}).".format(request.args.get("page")))
+
+    scheduled_jobs = job_api_client.get_scheduled_jobs(service_id)
+    # Both lists come back soonest first, so the first `page * page size` notifications
+    # are all that's needed to build this page of the combined list
+    scheduled_notifications = notification_api_client.get_scheduled_notifications(
+        service_id, page_size=page * SCHEDULED_SENDS_PAGE_SIZE
+    )
+    scheduled_sends = get_scheduled_sends(scheduled_jobs, scheduled_notifications["notifications"])
+    total = len(scheduled_jobs) + scheduled_notifications["total"]
+
+    start = (page - 1) * SCHEDULED_SENDS_PAGE_SIZE
+    end = start + SCHEDULED_SENDS_PAGE_SIZE
+
+    return render_template(
+        "views/dashboard/scheduled-sends.html",
+        scheduled_sends=render_template(
+            "views/dashboard/_upcoming.html",
+            scheduled_sends=scheduled_sends[start:end],
+            hide_show_more=True,
+        ),
+        prev_page=generate_previous_dict("main.view_scheduled_sends", service_id, page) if page > 1 else None,
+        next_page=generate_next_dict("main.view_scheduled_sends", service_id, page) if total > end else None,
+    )
 
 
 def get_dashboard_partials(service_id):
@@ -435,13 +512,21 @@ def get_dashboard_partials(service_id):
         immediate_jobs = [add_rate_to_job(job) for job in immediate_jobs_raw]
         timings["add_rate_to_job"] = (time.time() - start) * 1000
 
+    start = time.time()
+    # The dashboard shows the next few sends of either type, so it never needs more individual messages than that
+    scheduled_notifications = notification_api_client.get_scheduled_notifications(
+        service_id, page_size=SCHEDULED_SENDS_DASHBOARD_LIMIT
+    )
+    timings["get_scheduled_notifications"] = (time.time() - start) * 1000
+    scheduled_sends = get_scheduled_sends(scheduled_jobs, scheduled_notifications["notifications"])[
+        :SCHEDULED_SENDS_DASHBOARD_LIMIT
+    ]
+    total_scheduled_sends = len(scheduled_jobs) + scheduled_notifications["total"]
+
     # get the daily stats
     start = time.time()
     dashboard_totals_daily, highest_notification_count_daily, all_statistics_daily = _get_daily_stats(service_id)
     timings["_get_daily_stats"] = (time.time() - start) * 1000
-
-    # TODO FF_USE_BILLABLE_UNITS removal - Track if using billable units for display purposes
-    use_billable_units = current_app.config.get("FF_USE_BILLABLE_UNITS", False)
 
     column_width, max_notifiction_count = get_column_properties(number_of_columns=2)
 
@@ -468,13 +553,16 @@ def get_dashboard_partials(service_id):
     current_app.logger.info(f"TIMING SUMMARY: {timings}")
 
     return {
-        "upcoming": render_template("views/dashboard/_upcoming.html", scheduled_jobs=scheduled_jobs),
+        "upcoming": render_template(
+            "views/dashboard/_upcoming.html",
+            scheduled_sends=scheduled_sends,
+            total_scheduled_sends=total_scheduled_sends,
+        ),
         "daily_totals": render_template(
             "views/dashboard/_totals_daily.html",
             service_id=service_id,
             statistics=dashboard_totals_daily,
             column_width=column_width,
-            use_billable_units=use_billable_units,
         ),
         "annual_totals": render_template(
             "views/dashboard/_totals_annual.html",
@@ -482,7 +570,6 @@ def get_dashboard_partials(service_id):
             statistics=dashboard_totals_daily,
             statistics_annual=annual_data,
             column_width=column_width,
-            use_billable_units=use_billable_units,
         ),
         "weekly_totals": render_template(
             "views/dashboard/_totals.html",
@@ -501,7 +588,7 @@ def get_dashboard_partials(service_id):
         "has_template_statistics": bool(template_statistics_weekly),
         "jobs": render_template("views/dashboard/_jobs.html", jobs=immediate_jobs),
         "has_jobs": bool(immediate_jobs),
-        "has_scheduled_jobs": bool(scheduled_jobs),
+        "has_scheduled_sends": bool(scheduled_sends),
         "debug_timings": timings,  # Include timings in the response for debugging
     }
 
@@ -524,7 +611,6 @@ def aggregate_by_type_daily(data, daily_data: DashboardTotals) -> AnnualData:
 def _get_daily_stats(service_id):
     # TODO: get from redis, else fallback to template_statistics_client.get_template_statistics_for_service
     all_statistics_daily = template_statistics_client.get_template_statistics_for_service(service_id, limit_days=1)
-    # Use billable_units for daily stats (used for limit tracking)
     stats_daily = aggregate_notifications_stats(all_statistics_daily, use_billable_units=True)
     dashboard_totals_daily = get_dashboard_totals(stats_daily)
 
@@ -750,8 +836,7 @@ def get_annual_data(service_id: str, dashboard_totals_daily: DashboardTotals) ->
     When Redis is enabled and already seeded for today, reads directly from Redis.
     Otherwise (Redis disabled, not yet seeded, or fault-tolerance fallback), delegates
     to get_annual_data_api which calls the annual-limit-stats endpoint — that endpoint
-    seeds Redis on demand and returns the correct data (billable units when
-    FF_USE_BILLABLE_UNITS is enabled, message counts otherwise).
+    seeds Redis on demand and returns the correct data (billable units for SMS).
 
     Args:
         service_id: The ID of the service to get annual data for
@@ -767,9 +852,7 @@ def get_annual_data(service_id: str, dashboard_totals_daily: DashboardTotals) ->
     # Redis is enabled and seeded today — read directly from Redis
     annual_data_redis = annual_limit_client.get_all_notification_counts(service_id)
 
-    # TODO FF_USE_BILLABLE_UNITS removal - Use billable units field when feature flag is enabled
-    use_billable_units = current_app.config.get("FF_USE_BILLABLE_UNITS", False)
-    sms_key = "total_sms_billable_units_fiscal_year_to_yesterday" if use_billable_units else "total_sms_fiscal_year_to_yesterday"
+    sms_key = "total_sms_billable_units_fiscal_year_to_yesterday"
 
     email_fiscal = annual_data_redis.get("total_email_fiscal_year_to_yesterday", 0)
     sms_fiscal = annual_data_redis.get(sms_key, 0)
@@ -789,13 +872,11 @@ def get_annual_data(service_id: str, dashboard_totals_daily: DashboardTotals) ->
 def get_annual_data_api(service_id: str, dashboard_totals_daily: DashboardTotals) -> AnnualData:
     """
     Fetches annual notification data from the annual-limit-stats API endpoint, which seeds
-    Redis on demand and returns the correct counts — billable units when FF_USE_BILLABLE_UNITS
-    is enabled, message counts otherwise.
+    Redis on demand and returns the correct counts (billable units for SMS).
 
     Falls back to the monthly stats endpoint only if the annual-limit-stats call fails
     (e.g. Redis is disabled on the API side). The monthly stats fallback does not distinguish
-    billable units from message counts, so it may show incorrect totals when FF_USE_BILLABLE_UNITS
-    is enabled.
+    billable units from message counts, so it may show incorrect totals.
 
     Args:
         service_id: The ID of the service to get annual data for
@@ -804,9 +885,7 @@ def get_annual_data_api(service_id: str, dashboard_totals_daily: DashboardTotals
     Returns:
         AnnualData: Annual notification counts
     """
-    use_billable_units = current_app.config.get("FF_USE_BILLABLE_UNITS", False)
-    # TODO FF_USE_BILLABLE_UNITS removal - Use billable units field when feature flag is enabled
-    sms_key = "total_sms_billable_units_fiscal_year_to_yesterday" if use_billable_units else "total_sms_fiscal_year_to_yesterday"
+    sms_key = "total_sms_billable_units_fiscal_year_to_yesterday"
 
     try:
         annual_limit_stats = service_api_client.get_annual_limit_stats(service_id)
@@ -822,7 +901,6 @@ def get_annual_data_api(service_id: str, dashboard_totals_daily: DashboardTotals
         )
 
     # Last-resort fallback: monthly stats DB query (no billable units distinction)
-    if use_billable_units:
-        current_app.logger.warning(f"Service {service_id} - Monthly stats fallback returns message counts, not billable units.")
+    current_app.logger.warning(f"Service {service_id} - Monthly stats fallback returns message counts, not billable units.")
     annual_data = service_api_client.get_monthly_notification_stats(service_id, get_current_financial_year())
     return aggregate_by_type_daily(annual_data, dashboard_totals_daily)
