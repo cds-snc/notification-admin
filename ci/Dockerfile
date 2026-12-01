@@ -11,12 +11,15 @@ FROM python:3.12.16-alpine3.24@sha256:44bf3bcc455e0c9ccd912b78f39019b2f7e9d2f4fb
 
 ENV PYTHONDONTWRITEBYTECODE 1
 ENV POETRY_VERSION="1.7.1"
+ENV POETRY_HOME="/opt/poetry"
 ENV POETRY_VIRTUALENVS_CREATE false
+ENV PATH="${POETRY_HOME}/bin:$PATH"
 
 RUN apk add --no-cache bash build-base libxml2-dev libxslt-dev git g++ make libffi-dev rust cargo && rm -rf /var/cache/apk/*
 
-# update pip
-RUN python -m pip install wheel poetry==${POETRY_VERSION} virtualenv==20.30.0
+# Isolate Poetry from the application dependencies it installs.
+RUN python -m venv "${POETRY_HOME}" \
+    && "${POETRY_HOME}/bin/pip" install wheel poetry==${POETRY_VERSION} virtualenv==20.30.0
 
 # -- Install Application into container:
 RUN set -ex && mkdir /app

@@ -12,9 +12,11 @@ FROM python:3.12.16-slim-bookworm@sha256:e697c81897302a4c4333bade000d98038fbb21e
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV POETRY_VERSION="1.7.1"
+ENV POETRY_HOME="/opt/poetry"
 ENV POETRY_VIRTUALENVS_CREATE=false
 ENV POETRY_NO_INTERACTION=1
 ENV POETRY_INSTALLER_PARALLEL=false
+ENV PATH="${POETRY_HOME}/bin:$PATH"
 
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends \
@@ -26,8 +28,9 @@ RUN apt-get update \
 		libxslt1-dev \
 	&& rm -rf /var/lib/apt/lists/*
 
-# update pip
-RUN python -m pip install wheel poetry==${POETRY_VERSION} virtualenv==20.30.0
+# Isolate Poetry from the application dependencies it installs.
+RUN python -m venv "${POETRY_HOME}" \
+	&& "${POETRY_HOME}/bin/pip" install wheel poetry==${POETRY_VERSION} virtualenv==20.30.0
 
 # -- Install Application into container:
 RUN set -ex && mkdir /app
