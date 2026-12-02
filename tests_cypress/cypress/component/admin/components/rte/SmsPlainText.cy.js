@@ -79,6 +79,22 @@ describe("SMS plain text serialization", () => {
     storedValue().should("have.value", content);
   });
 
+  it("does not intercept rich clipboard data in SMS Markdown mode", () => {
+    mountSmsEditor();
+    RichTextEditor.Components.ViewMarkdownButton().click();
+    RichTextEditor.Components.MarkdownEditor().should("be.enabled").then(($textarea) => {
+      const event = new $textarea[0].ownerDocument.defaultView.Event("paste", {
+        bubbles: true,
+        cancelable: true,
+      });
+      event.clipboardData = {
+        getData: (type) => type === "text/html" ? "<p><b>bold</b></p>" : "bold",
+      };
+      $textarea[0].dispatchEvent(event);
+      expect(event.defaultPrevented).to.equal(false);
+    });
+  });
+
   it("still serializes variables and conditionals", () => {
     const content =
       "Hi ((first_name)), see you.\n\n((vip??*VIP* parking #1)) on site.\n\n((balance??\nPay #1 now.\n\n))";

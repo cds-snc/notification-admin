@@ -1,4 +1,10 @@
-import React, { useState, useCallback, useRef, useEffect } from "react";
+import React, {
+  useState,
+  useCallback,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+} from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { DOMParser } from "@tiptap/pm/model";
 import MenuBar from "./MenuBar";
@@ -35,6 +41,7 @@ import MenubarShortcut from "./MenubarShortcut";
 import { EditorProvider } from "./EditorContext";
 import { AnnouncerPlugin } from "./AnnouncerPlugin";
 import { shortcuts, translations } from "./localization";
+import { wordHtmlToMarkdown } from "./utils/wordPaste";
 
 // Preserve literal backticks when loading and saving email templates. The editor
 // has no code mark: parsing backticks would strip them, while the default text
@@ -104,6 +111,7 @@ const SimpleEditor = ({
     initialMode === "markdown",
   );
   const [markdownValue, setMarkdownValue] = useState(initialContent || "");
+  const pendingMarkdownCaretRef = useRef(null);
   const hasTrackedEditRef = useRef({ rte: false, markdown: false }); // GA: fire editor_content_changed once per mode per page load
   const shortcutHintId = labelId
     ? `${labelId}-shortcut-hint`
@@ -276,8 +284,11 @@ const SimpleEditor = ({
       },
       handlePaste: (view, event, slice) => {
         const text = event.clipboardData?.getData("text/plain");
+        const html = event.clipboardData?.getData("text/html");
+        const richText = !isSms && html ? wordHtmlToMarkdown(html) : "";
+        const pastedContent = richText || text;
 
-        if (text) {
+        if (pastedContent) {
           // Prevent default paste behavior
           event.preventDefault();
 
@@ -286,8 +297,8 @@ const SimpleEditor = ({
           // render normal blockquotes via inbound normalization on parse.
           // SMS has no blockquote support, so pasted text is left as-is.
           const normalizedForStorage = isSms
-            ? text
-            : text.replace(/^(\s*)>/gm, "$1^");
+            ? pastedContent
+            : pastedContent.replace(/^(\s*)>/gm, "$1^");
 
           // Use the same markdown conversion logic as the markdown switch handler
           // This ensures pasted markdown is processed consistently
@@ -713,17 +724,32 @@ const SimpleEditor = ({
     const hasConditionals = /\(\([^?\n)]+\?\?[\s\S]*?\)\)/.test(
       fixedHeadingSpacing,
     );
-    const insertSmsContent = () => {
+    const insertParsedContent = () => {
       const parsedHtml = editor.storage.markdown.parser.parse(
-        fixedHeadingSpacing,
+        isSms || hasConditionals
+          ? fixedHeadingSpacing
+          : convertVariablesToSpans(fixedHeadingSpacing),
         { inline: insertMode },
       );
       const container = document.createElement("div");
       container.innerHTML = parsedHtml;
+      if (!isSms) {
+        // Markdown-it adds a structural newline before tight nested lists.
+        // Keep real breaks (<br>) and other whitespace, but not this newline.
+        container.querySelectorAll("li > ul, li > ol").forEach((list) => {
+          const precedingText = list.previousSibling;
+          if (precedingText?.nodeType === Node.TEXT_NODE) {
+            precedingText.textContent = precedingText.textContent.replace(
+              /\n$/,
+              "",
+            );
+          }
+        });
+      }
       const content = DOMParser.fromSchema(editor.schema).parseSlice(
         container,
         {
-          preserveWhitespace: true,
+          preserveWhitespace: isSms ? true : "full",
           ...(insertMode ? { context: editor.state.selection.$from } : {}),
         },
       ).content;
@@ -732,20 +758,12 @@ const SimpleEditor = ({
 
     if (insertMode) {
       // For pasting: insert at cursor position
-      if (isSms) {
-        insertSmsContent();
-      } else if (hasConditionals) {
-        editor.commands.insertContent(fixedHeadingSpacing);
-      } else {
-        // For simple content without conditionals, convert variables to spans
-        const htmlContent = convertVariablesToSpans(fixedHeadingSpacing);
-        editor.commands.insertContent(htmlContent);
-      }
+      insertParsedContent();
     } else {
       // For switching from markdown view: replace all content
       editor.commands.clearContent();
       if (isSms) {
-        insertSmsContent();
+        insertParsedContent();
       } else if (hasConditionals) {
         editor.commands.insertContent(fixedHeadingSpacing);
       } else {
@@ -832,6 +850,50 @@ const SimpleEditor = ({
     }
   };
 
+  const updateMarkdownContent = (value) => {
+    setMarkdownValue(value);
+    if (!hasTrackedEditRef.current.markdown && typeof gtag === "function") {
+      hasTrackedEditRef.current.markdown = true;
+      gtag("event", "editor_content_changed", {
+        event_category: "Template Editor",
+        event_label: "Content change in markdown mode",
+        editor_mode: "markdown",
+      });
+    }
+  };
+
+  useLayoutEffect(() => {
+    const pending = pendingMarkdownCaretRef.current;
+    if (pending) {
+      pending.textarea.setSelectionRange(pending.position, pending.position);
+      pendingMarkdownCaretRef.current = null;
+    }
+  }, [markdownValue]);
+
+  const onMarkdownPaste = (event) => {
+    if (isSms) return;
+
+    const html = event.clipboardData?.getData("text/html");
+    const markdown = html ? wordHtmlToMarkdown(html) : "";
+    if (!markdown) return;
+
+    event.preventDefault();
+    const textarea = event.currentTarget;
+    const { value, selectionStart, selectionEnd } = textarea;
+    const pastedContent = markdown.replace(/^(\s*)>/gm, "$1^");
+    const nextValue =
+      value.slice(0, selectionStart) +
+      pastedContent +
+      value.slice(selectionEnd);
+    const caret = selectionStart + pastedContent.length;
+    if (nextValue === markdownValue) {
+      textarea.setSelectionRange(caret, caret);
+    } else {
+      pendingMarkdownCaretRef.current = { textarea, position: caret };
+    }
+    updateMarkdownContent(nextValue);
+  };
+
   const onMarkdownKeyDown = (event) => {
     if (event.altKey && event.key === "F10") {
       event.preventDefault();
@@ -880,20 +942,8 @@ const SimpleEditor = ({
             <textarea
               disabled={!editorReady}
               value={markdownValue}
-              onChange={(event) => {
-                setMarkdownValue(event.target.value);
-                if (
-                  !hasTrackedEditRef.current.markdown &&
-                  typeof gtag === "function"
-                ) {
-                  hasTrackedEditRef.current.markdown = true;
-                  gtag("event", "editor_content_changed", {
-                    event_category: "Template Editor",
-                    event_label: "Content change in markdown mode",
-                    editor_mode: "markdown",
-                  });
-                }
-              }}
+              onChange={(event) => updateMarkdownContent(event.target.value)}
+              onPaste={onMarkdownPaste}
               onKeyDown={onMarkdownKeyDown}
               className="markdown-view"
               aria-describedby={shortcutHintId}
