@@ -101,7 +101,8 @@ describe("Live region announces context as user navigates the editor", () => {
   });
 
   it("announces Blockquote when arrowing into a blockquote", () => {
-    RichTextEditor.Components.Editor().find("blockquote").prev().click();
+    RichTextEditor.Components.Editor().find("ol li").last().click();
+    cy.realPress("End");
     cy.realPress("ArrowDown");
     RichTextEditor.Components.EditorAnnouncer().should(
       "contain.text",
@@ -174,26 +175,16 @@ describe("Live region announces context as user navigates the editor", () => {
   });
 
   // TODO: put this back in when we fix #3111
-  it.skip("announces Link when cursor is in a link", () => {
-    RichTextEditor.Components.Editor()
-      .find("a")
-      .first()
-      .closest("p")
-      .click("left");
-    cy.realPress("End");
+  it("announces Link when cursor is in a link", () => {
+    RichTextEditor.Components.Editor().find("a").first().click();
+    RichTextEditor.Components.Editor().realPress("ArrowLeft");
     RichTextEditor.Components.EditorAnnouncer().should("contain.text", "Link");
   });
 
   it("announces Variable when cursor is inside a variable mark", () => {
-    // The variable mark has inclusive:false, so marks() only returns it when
-    // textOffset > 0 (cursor strictly inside, not at a boundary).
-    // realClick() fires native OS-level mouse events so the browser resolves
-    // the cursor to the centre of the span text (~textOffset 4), triggering
-    // ProseMirror's selectionchange → selectionSet transaction → announcer.
-    RichTextEditor.Components.Editor()
-      .find('span[data-type="variable"]')
-      .first()
-      .realClick();
+    // Type the variable, then move the caret into the mark from its end.
+    RichTextEditor.Components.Editor().clear().type("((variable))");
+    RichTextEditor.Components.Editor().realPress("ArrowLeft");
     RichTextEditor.Components.EditorAnnouncer().should(
       "contain.text",
       "Variable",

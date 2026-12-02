@@ -16,7 +16,8 @@ from flask import (
     stream_with_context,
     url_for,
 )
-from notifications_python_client.errors import APIError
+from flask_babel import _
+from notifications_python_client.errors import APIError, HTTPError
 from notifications_utils.letter_timings import (
     get_letter_timings,
     letter_can_be_cancelled,
@@ -53,6 +54,10 @@ def view_notification(service_id, notification_id):
     notification["template"].update({"reply_to_text": notification["reply_to_text"]})
 
     personalisation = get_all_personalisation_from_notification(notification)
+
+    # Get attachments from personalisation after redaction is applied
+    methods = ["attach", "template_attach"]
+    attachments = list(get_attachments(notification, methods).values())
 
     if notification["template"]["is_precompiled_letter"]:
         try:
@@ -95,6 +100,9 @@ def view_notification(service_id, notification_id):
         notification["status"], notification_created
     )
 
+    scheduled_for = notification.get("scheduled_for")
+    scheduled_in_future = bool(scheduled_for) and parser.parse(scheduled_for).replace(tzinfo=None) > datetime.utcnow()
+
     if get_help_argument() or request.args.get("help") == "0":
         # help=0 is set when you’ve just sent a notification. We
         # only want to show the back link when you’ve navigated to a
@@ -106,6 +114,9 @@ def view_notification(service_id, notification_id):
             service_id=current_service.id,
             job_id=request.args.get("from_job"),
         )
+    elif scheduled_for:
+        # Scheduled notifications aren't listed with sent messages until they're sent
+        back_link = url_for("main.service_dashboard", service_id=current_service.id)
     else:
         back_link = url_for(
             "main.view_notifications",
@@ -117,6 +128,8 @@ def view_notification(service_id, notification_id):
     return render_template(
         "views/notifications/notification.html",
         finished=(notification["status"] in (DELIVERED_STATUSES + FAILURE_STATUSES)),
+        scheduled_for=scheduled_for,
+        scheduled_in_future=scheduled_in_future,
         notification_status=notification["status"],
         uploaded_file_name="Report",
         template=template,
@@ -130,6 +143,7 @@ def view_notification(service_id, notification_id):
         ),
         partials=get_single_notification_partials(notification),
         created_by=notification.get("created_by"),
+        key_name=notification.get("key_name"),
         created_at=notification["created_at"],
         updated_at=notification["updated_at"],
         help=get_help_argument(),
@@ -145,7 +159,7 @@ def view_notification(service_id, notification_id):
         sent_with_test_key=(notification.get("key_type") == KEY_TYPE_TEST),
         back_link=back_link,
         just_sent=request.args.get("just_sent"),
-        attachments=get_attachments(notification, "attach").values(),
+        attachments=attachments,
         billable_units=notification.get("billable_units"),
     )
 
@@ -168,6 +182,24 @@ def cancel_letter(service_id, notification_id):
 
     flash("Are you sure you want to cancel sending this letter?", "cancel")
     return view_notification(service_id, notification_id)
+
+
+@main.route(
+    "/services/<service_id>/notification/<uuid:notification_id>/cancel-scheduled",
+    methods=["POST"],
+)
+@user_has_permissions("send_messages")
+def cancel_scheduled_notification(service_id, notification_id):
+    try:
+        notification_api_client.cancel_scheduled_notification(service_id, str(notification_id))
+    except HTTPError as e:
+        if e.status_code != 400:
+            raise
+        flash(_("This message has already been sent and can no longer be cancelled."), "error")
+        return redirect(url_for("main.view_notification", service_id=service_id, notification_id=notification_id))
+
+    flash(_("Scheduled message cancelled"), "default_with_tick")
+    return redirect(url_for("main.service_dashboard", service_id=service_id))
 
 
 def get_preview_error_image():
@@ -215,13 +247,24 @@ def get_single_notification_partials(notification):
     }
 
 
-def get_attachments(notification, sending_method):
-    if sending_method not in ["attach", "link"]:
-        raise NotImplementedError
+def get_attachments(notification, sending_methods):
+    """Return personalisation documents with any of the given sending methods.
+
+    Args:
+        notification: The notification dict
+        sending_methods: Either a string (e.g., "attach") or a list of strings (e.g., ["attach", "template_attach"])
+
+    Returns:
+        Dict of {key: document_dict} for matching documents
+    """
+    # Accept single string for backwards compatibility
+    if isinstance(sending_methods, str):
+        sending_methods = [sending_methods]
+
     return {
         k: v["document"]
         for k, v in (notification.get("personalisation", {})).items()
-        if isinstance(v, dict) and "document" in v and v["document"].get("sending_method") == sending_method
+        if isinstance(v, dict) and "document" in v and v["document"].get("sending_method") in sending_methods
     }
 
 

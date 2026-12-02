@@ -1,5 +1,5 @@
 import os
-from typing import Any, List
+from typing import Any, List, Mapping
 
 from dotenv import load_dotenv
 from environs import Env
@@ -11,6 +11,19 @@ from app.enums import NotifyEnv
 env = Env()
 env.read_env()
 load_dotenv()
+
+
+def split_secret_keys(keys: List[str]) -> tuple[str | None, List[str]]:
+    if not keys:
+        return None, []
+    return keys[-1], keys[:-1]
+
+
+def get_secret_keys(config: Mapping[str, Any]) -> List[str]:
+    secret_key = config["SECRET_KEY"]
+    if not secret_key:
+        raise RuntimeError("SECRET_KEY is not configured")
+    return [*config.get("SECRET_KEY_FALLBACKS", []), secret_key]
 
 
 if os.environ.get("VCAP_APPLICATION"):
@@ -43,7 +56,6 @@ class Config(object):
     API_HOST_NAME = os.environ.get("API_HOST_NAME")
     ASSET_DOMAIN = os.getenv("ASSET_DOMAIN", "assets.notification.canada.ca")
     ASSET_PATH = "/static/"
-    ASSETS_DEBUG = False
     AWS_REGION = os.environ.get("AWS_REGION", "us-east-1")
     A11Y_FEEDBACK_URL_EN = os.environ.get(
         "A11Y_FEEDBACK_URL_EN", "https://forms-formulaires.alpha.canada.ca/en/id/cmk4jw8nu00wrx9016kz1gf54"
@@ -54,6 +66,10 @@ class Config(object):
 
     # Bounce Rate parameters
     BR_DISPLAY_VOLUME_MINIMUM = 1000
+
+    BLOCKED_SIGNUP_EMAIL_DOMAINS = (
+        os.getenv("BLOCKED_SIGNUP_EMAIL_DOMAINS", "").split(",") if os.getenv("BLOCKED_SIGNUP_EMAIL_DOMAINS") else ["parl.gc.ca"]
+    )
 
     BULK_SEND_AWS_BUCKET = os.getenv("BULK_SEND_AWS_BUCKET")
 
@@ -89,15 +105,19 @@ class Config(object):
     EXTRA_ROUTES = [item for sublist in map(lambda x: x.values(), GC_ARTICLES_ROUTES.values()) for item in sublist]
 
     # FEATURE FLAGS
-    FF_SALESFORCE_CONTACT = env.bool("FF_SALESFORCE_CONTACT", True)
     FF_CARETAKER = env.bool("FF_CARETAKER", False)
-    FF_USE_BILLABLE_UNITS = env.bool("FF_USE_BILLABLE_UNITS", False)
+    FF_REPORT_API = env.bool("FF_REPORT_API", False)
+
+    # OTEL Configuration
+    ENABLE_CLIENT_SIDE_OTEL = env.bool("ENABLE_CLIENT_SIDE_OTEL", False)
+    OTEL_CLIENT_SIDE_TOKEN_TTL = env.int("OTEL_CLIENT_SIDE_TOKEN_TTL", 5 * 60)  # seconds, default 5 minutes
 
     FREE_YEARLY_EMAIL_LIMIT = env.int("FREE_YEARLY_EMAIL_LIMIT", 20_000_000)
     FREE_YEARLY_SMS_LIMIT = env.int("FREE_YEARLY_SMS_LIMIT", 100_000)
     GC_ARTICLES_API = os.environ.get("GC_ARTICLES_API", "articles.alpha.canada.ca/notification-gc-notify")
     GC_ARTICLES_API_AUTH_PASSWORD = os.environ.get("GC_ARTICLES_API_AUTH_PASSWORD")
     GC_ARTICLES_API_AUTH_USERNAME = os.environ.get("GC_ARTICLES_API_AUTH_USERNAME")
+    GC_ARTICLES_WAF_RATE_BYPASS_SECRET = env.str("GC_ARTICLES_WAF_RATE_BYPASS_SECRET", "my-secret-key")
     GC_ORGANISATIONS_BUCKET_NAME = os.environ.get("GC_ORGANISATIONS_BUCKET_NAME")
     GC_ORGANISATIONS_FILENAME = os.getenv("GC_ORGANISATIONS_FILENAME", "all.json")
     GOOGLE_ANALYTICS_ID = os.getenv("GOOGLE_ANALYTICS_ID", "G-R04KFLQCVQ")
@@ -115,7 +135,7 @@ class Config(object):
 
     NOTIFY_APP_NAME = "admin"
     NOTIFY_BAD_FILLER_UUID = "00000000-0000-0000-0000-000000000000"
-    NOTIFY_ENVIRONMENT = NotifyEnv.DEVELOPMENT.value
+    NOTIFY_ENVIRONMENT = NotifyEnv.STAGING.value
     NOTIFY_LOG_LEVEL = "DEBUG"
     NOTIFY_LOG_PATH = os.getenv("NOTIFY_LOG_PATH", "")
 
@@ -134,7 +154,7 @@ class Config(object):
     SCANFILES_AUTH_TOKEN = os.environ.get("SCANFILES_AUTH_TOKEN", "")
     SCANFILES_URL = os.environ.get("SCANFILES_URL", "")
 
-    SECRET_KEY = env.list("SECRET_KEY", [])
+    SECRET_KEY, SECRET_KEY_FALLBACKS = split_secret_keys(env.list("SECRET_KEY", []))
     SECURITY_EMAIL = os.environ.get("SECURITY_EMAIL", "security+securite@cds-snc.ca")
     SENDING_DOMAIN = os.environ.get("SENDING_DOMAIN", "notification.alpha.canada.ca")
     SESSION_COOKIE_HTTPONLY = True
@@ -152,6 +172,7 @@ class Config(object):
 
     TEMPLATE_PREVIEW_API_HOST = os.environ.get("TEMPLATE_PREVIEW_API_HOST", "http://localhost:6013")
     TEMPLATE_PREVIEW_API_KEY = os.environ.get("TEMPLATE_PREVIEW_API_KEY", "my-secret-key")
+    VITE_HMR_ENABLED = False
     WAF_SECRET = os.environ.get("WAF_SECRET", "waf-secret")
     WTF_CSRF_ENABLED = True
     WTF_CSRF_TIME_LIMIT = None
@@ -164,6 +185,8 @@ class Config(object):
     NOTIFY_SERVICE_ID = "d6aa2c68-a2d9-4437-ab19-3ae8eb202553"
     NO_BRANDING_ID = os.environ.get("NO_BRANDING_ID", "0af93cf1-2c49-485f-878f-f3e662e651ef")
 
+    API_KEY_PREFIX = "gcntfy-"
+
     @classmethod
     def get_sensitive_config(cls) -> list[str]:
         "List of config keys that contain sensitive information"
@@ -174,9 +197,11 @@ class Config(object):
             "DEBUG_KEY",
             "GC_ARTICLES_API_AUTH_PASSWORD",
             "GC_ARTICLES_API_AUTH_USERNAME",
+            "GC_ARTICLES_WAF_RATE_BYPASS_SECRET",
             "ROUTE_SECRET_KEY_1",
             "ROUTE_SECRET_KEY_2",
             "SECRET_KEY",
+            "SECRET_KEY_FALLBACKS",
             "TEMPLATE_PREVIEW_API_KEY",
             "WAF_SECRET",
             "ZENDESK_API_KEY",
@@ -195,12 +220,14 @@ class Development(Config):
     API_HOST_NAME = os.environ.get("API_HOST_NAME", "http://localhost:6011")
     DANGEROUS_SALT = os.environ.get("DANGEROUS_SALT", "dev-notify-salt")
     DEBUG = True
+    VITE_HMR_ENABLED = env.bool("VITE_HMR_ENABLED", True)
     DEBUG_KEY = "debug"
+    FF_REPORT_API = env.bool("FF_REPORT_API", False)
     MOU_BUCKET_NAME = "notify.tools-mou"
     ONE_CLICK_UNSUB_ALL_SERVICES = True
     REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
     CACHE_REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
-    SECRET_KEY = env.list("SECRET_KEY", ["dev-notify-secret-key"])
+    SECRET_KEY, SECRET_KEY_FALLBACKS = split_secret_keys(env.list("SECRET_KEY", ["dev-notify-secret-key"]))
     SESSION_COOKIE_SECURE = False
     SESSION_PROTECTION = None
     SYSTEM_STATUS_URL = "https://localhost:3000"
@@ -218,17 +245,17 @@ class Test(Development):
     DEBUG_KEY = "debug"
     MOU_BUCKET_NAME = "test-mou"
     NOTIFY_ENVIRONMENT = NotifyEnv.TEST.value
-    SECRET_KEY = ["dev-notify-secret-key"]
+    SECRET_KEY = "dev-notify-secret-key"
+    SECRET_KEY_FALLBACKS: List[str] = []
     TEMPLATE_PREVIEW_API_HOST = "http://localhost:9999"
     TEMPLATE_PREVIEW_API_KEY = "dev-notify-secret-key"
     TESTING = True
     WTF_CSRF_ENABLED = False
     GC_ARTICLES_API = "articles.alpha.canada.ca/notification-gc-notify"
-    FF_SALESFORCE_CONTACT = False
     SYSTEM_STATUS_URL = "https://localhost:3000"
     NO_BRANDING_ID = "0af93cf1-2c49-485f-878f-f3e662e651ef"
-    GC_ORGANISATIONS_BUCKET_NAME = "test-gc-organisations"
-    FF_USE_BILLABLE_UNITS = True
+    GC_ORGANISATIONS_BUCKET_NAME = None
+    VITE_HMR_ENABLED = False
 
 
 class ProductionFF(Config):
@@ -242,17 +269,17 @@ class ProductionFF(Config):
     DEBUG_KEY = "debug"
     MOU_BUCKET_NAME = "test-mou"
     NOTIFY_ENVIRONMENT = NotifyEnv.PRODUCTION_FF.value
-    SECRET_KEY = ["dev-notify-secret-key"]
+    SECRET_KEY = "dev-notify-secret-key"
+    SECRET_KEY_FALLBACKS: List[str] = []
     TEMPLATE_PREVIEW_API_HOST = "http://localhost:9999"
     TEMPLATE_PREVIEW_API_KEY = "dev-notify-secret-key"
     TESTING = True
     WTF_CSRF_ENABLED = False
     GC_ARTICLES_API = "articles.alpha.canada.ca/notification-gc-notify"
-    FF_SALESFORCE_CONTACT = False
     SYSTEM_STATUS_URL = "https://localhost:3000"
     NO_BRANDING_ID = "0af93cf1-2c49-485f-878f-f3e662e651ef"
-    GC_ORGANISATIONS_BUCKET_NAME = "dev-gc-organisations"
-    FF_USE_BILLABLE_UNITS = False
+    GC_ORGANISATIONS_BUCKET_NAME = None
+    FF_REPORT_API = False
 
 
 class Production(Config):
@@ -274,6 +301,7 @@ class Staging(Production):
 class Scratch(Production):
     NOTIFY_ENVIRONMENT = NotifyEnv.SCRATCH.value
     NOTIFY_LOG_LEVEL = "INFO"
+    VITE_HMR_ENABLED = False
 
 
 class Dev(Production):

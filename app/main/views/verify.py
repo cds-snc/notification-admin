@@ -7,6 +7,7 @@ from notifications_python_client.errors import HTTPError
 from notifications_utils.url_safe_token import check_token
 
 from app import user_api_client
+from app.config import get_secret_keys
 from app.main import main
 from app.main.forms import TwoFactorForm
 from app.models.user import InvitedUser, User
@@ -17,6 +18,13 @@ from app.utils import redirect_to_sign_in
 @redirect_to_sign_in
 def verify():
     user_id = session["user_details"]["id"]
+    user = User.from_id(user_id)
+
+    # A pending email_auth user must prove ownership of their inbox via the signed
+    # link in verify_email before they can be activated. The only exception is an
+    # org invite sent to this user's address, which proves ownership through its own signed token.
+    if user.state == "pending" and user.auth_type == "email_auth" and not has_matching_org_invite(user):
+        return redirect(url_for("main.resend_email_verification"))
 
     def _check_code(code):
         return user_api_client.check_verify_code(user_id, code, "sms")
@@ -37,7 +45,7 @@ def verify_email(token):
     try:
         token_data = check_token(
             token=token,
-            secret=current_app.config["SECRET_KEY"],
+            secret=get_secret_keys(current_app.config),
             max_age_seconds=current_app.config["EMAIL_EXPIRY_SECONDS"],
         )
     except SignatureExpired:
@@ -77,14 +85,20 @@ def activate_user(user_id):
         session["service_id"] = service_id
         return redirect(url_for("main.service_dashboard", service_id=service_id))
 
-    invited_org_user = session.get("invited_org_user")
-    if invited_org_user:
-        user_api_client.add_user_to_organisation(invited_org_user["organisation"], session["user_details"]["id"])
+    if has_matching_org_invite(user):
+        user_api_client.add_user_to_organisation(session["invited_org_user"]["organisation"], session["user_details"]["id"])
 
     if organisation_id:
         return redirect(url_for("main.organisation_dashboard", org_id=organisation_id))
     else:
         return redirect(url_for("main.welcome"))
+
+
+def has_matching_org_invite(user):
+    invited_org_user = session.get("invited_org_user")
+    if not invited_org_user:
+        return False
+    return (invited_org_user.get("email_address") or "").lower() == user.email_address.lower()
 
 
 def _add_invited_user_to_service(invited_user):

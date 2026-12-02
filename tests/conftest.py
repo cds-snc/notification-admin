@@ -8,17 +8,16 @@ from uuid import UUID, uuid4
 
 import pytest
 import requests
+from app.tou import TERMS_KEY
+from app.types import EmailReplyTo
 from bs4 import BeautifulSoup
 from flask import Flask, template_rendered, url_for
 from freezegun import freeze_time
 from notifications_python_client.errors import HTTPError
 from notifications_utils.url_safe_token import generate_token
-from pytest_mock import MockerFixture
 from werkzeug.exceptions import NotFound
 
 from app import create_app
-from app.tou import TERMS_KEY
-from app.types import EmailReplyTo
 
 from . import (
     DEFAULT_TEMPLATE_CATEGORY_HIGH,
@@ -1465,6 +1464,7 @@ def api_user_pending(fake_uuid):
         "mobile_number": "6502532222",
         "blocked": False,
         "state": "pending",
+        "auth_type": "sms_auth",
         "failed_login_count": 0,
         "platform_admin": False,
         "permissions": {},
@@ -2574,7 +2574,7 @@ def mock_has_no_jobs(mocker):
 
 @pytest.fixture(scope="function")
 def mock_get_jobs(mocker, api_user_active):
-    def _get_jobs(service_id, limit_days=None, statuses=None, page=1):
+    def _get_jobs(service_id, limit_days=None, statuses=None, page=1, page_size=None):
         if statuses is None:
             statuses = ["", "scheduled", "pending", "cancelled", "finished"]
 
@@ -3036,6 +3036,11 @@ def mock_s3_set_metadata(mocker, content=None):
     return mocker.patch("app.main.views.send.set_metadata_on_csv_upload")
 
 
+@pytest.fixture(scope="function", autouse=True)
+def mock_s3_get_metadata(mocker):
+    return mocker.patch("app.main.views.send.get_csv_metadata", return_value={})
+
+
 @pytest.fixture(scope="function")
 def sample_invite(mocker, service_one, status="pending", permissions=None):
     id_ = USER_ONE_ID
@@ -3186,8 +3191,6 @@ def mock_get_template_categories(mocker):
 
 @pytest.fixture(scope="function")
 def mock_get_template_statistics(mocker, service_one, fake_uuid):
-    from flask import current_app
-
     template = template_json(
         service_one["id"],
         fake_uuid,
@@ -3204,10 +3207,8 @@ def mock_get_template_statistics(mocker, service_one, fake_uuid):
             "template_id": template["id"],
             "is_precompiled_letter": False,
             "status": "delivered",
+            "billable_units": 1,
         }
-        # Include billable_units if FF_USE_BILLABLE_UNITS is enabled
-        if current_app.config.get("FF_USE_BILLABLE_UNITS"):
-            data["billable_units"] = 1
         return [data]
 
     return mocker.patch(
@@ -3218,8 +3219,8 @@ def mock_get_template_statistics(mocker, service_one, fake_uuid):
 
 @pytest.fixture(scope="function")
 def mock_get_monthly_template_usage(mocker, service_one, fake_uuid):
-    def _stats(service_id, year):
-        return [
+    def _stats(service_id, year, page=None, page_size=None):
+        stats = [
             {
                 "template_id": fake_uuid,
                 "month": 4,
@@ -3229,6 +3230,15 @@ def mock_get_monthly_template_usage(mocker, service_one, fake_uuid):
                 "type": "sms",
             }
         ]
+        if page is not None:
+            return {
+                "data": stats,
+                "total": 1,
+                "page": page,
+                "page_size": page_size or 50,
+                "links": {},
+            }
+        return {"stats": stats}
 
     return mocker.patch(
         "app.template_statistics_client.get_monthly_template_usage_for_service",
@@ -3238,8 +3248,8 @@ def mock_get_monthly_template_usage(mocker, service_one, fake_uuid):
 
 @pytest.fixture(scope="function")
 def mock_get_monthly_template_usage_with_multiple_months(mocker, service_one, fake_uuid):
-    def _stats(service_id, year):
-        return [
+    def _stats(service_id, year, page=None, page_size=None):
+        stats = [
             {
                 "count": 1101,
                 "is_precompiled_letter": False,
@@ -3268,6 +3278,15 @@ def mock_get_monthly_template_usage_with_multiple_months(mocker, service_one, fa
                 "year": 2023,
             },
         ]
+        if page is not None:
+            return {
+                "data": stats,
+                "total": 2,
+                "page": page,
+                "page_size": page_size or 50,
+                "links": {},
+            }
+        return {"stats": stats}
 
     return mocker.patch(
         "app.template_statistics_client.get_monthly_template_usage_for_service",
@@ -3749,7 +3768,7 @@ def mock_get_notification(
 
 @pytest.fixture
 def mock_send_notification(mocker, fake_uuid):
-    def _send_notification(service_id, *, template_id, recipient, personalisation, sender_id):
+    def _send_notification(service_id, *, template_id, recipient, personalisation, sender_id, scheduled_for=None):
         return {"id": fake_uuid}
 
     return mocker.patch("app.notification_api_client.send_notification", side_effect=_send_notification)
@@ -4577,6 +4596,19 @@ def mock_get_template_folders(mocker):
     return mocker.patch("app.template_folder_api_client.get_template_folders", return_value=[])
 
 
+@pytest.fixture(autouse=True)
+def mock_get_template_attachments(mocker):
+    return mocker.patch("app.models.service.file_api_client.get_files_by_template_id", return_value=[])
+
+
+@pytest.fixture(autouse=True)
+def mock_get_scheduled_notifications(mocker):
+    return mocker.patch(
+        "app.notification_api_client.get_scheduled_notifications",
+        return_value={"notifications": [], "total": 0, "page_size": 10},
+    )
+
+
 @pytest.fixture
 def mock_move_to_template_folder(mocker):
     return mocker.patch("app.template_folder_api_client.move_to_folder")
@@ -4641,18 +4673,6 @@ def mock_GCA_404(mocker):
     mocker.patch(
         "app.main.views.index.get_nav_items", return_value=[{"title": "Home", "url": "/", "target": "", "description": "main"}]
     )
-
-
-@pytest.fixture(scope="function")
-def mock_salesforce_get_accounts(mocker: MockerFixture):
-    mock_crm_orgs = [
-        "Accessibility Standards Canada",
-        "Canada Post",
-        "Canada Revenue Agency",
-        "National Film Board",
-        "Royal Canadian Mint",
-    ]
-    return mocker.patch("app.salesforce_account.get_accounts", return_value=mock_crm_orgs)
 
 
 def create_api_user_active(with_unique_id=False):

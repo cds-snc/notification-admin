@@ -1,8 +1,8 @@
 import pytest
-from flask import Flask, url_for
-
 from app.main.forms import FieldWithLanguageOptions
 from app.utils import is_gov_user
+from flask import Flask, url_for
+
 from tests import organisation_json
 from tests.conftest import mock_get_organisation_by_domain, normalize_spaces
 
@@ -183,13 +183,13 @@ def test_wizard_flow_with_step_2_should_call_email_from_is_unique(
     assert mock_create_or_update_free_sms_fragment_limit.called is True
 
 
-def test_wizard_flow_with_step_2_post_should_go_to_step_3_with_ff(
+def test_wizard_flow_with_step_2_post_should_go_to_step_3_with_gc_organisations(
     app_: Flask,
     client_request,
     mock_service_email_from_is_unique,
     mock_service_name_is_unique,
 ):
-    app_.config["FF_SALESFORCE_CONTACT"] = True
+    app_.config["IS_GC_ORGANISATIONS"] = True
     app_.config["CRM_ORG_LIST"] = {"en": ["CDS", "TBS"]}
     with client_request.session_transaction() as session:
         session["add_service_form"] = dict(default_branding=FieldWithLanguageOptions.ENGLISH_OPTION_VALUE)
@@ -227,7 +227,7 @@ def test_wizard_flow_with_step_3_should_create_service(
 ):
     mocker.patch("app.service_api_client.is_service_name_unique", return_value=True)
     mocker.patch("app.service_api_client.is_service_email_from_unique", return_value=True)
-    app_.config["FF_SALESFORCE_CONTACT"] = True
+    app_.config["IS_GC_ORGANISATIONS"] = True
     app_.config["CRM_ORG_LIST"] = {"en": ["CDS", "TBS"]}
     with client_request.session_transaction() as session:
         session["add_service_form"] = dict(
@@ -259,7 +259,7 @@ def test_wizard_flow_with_step_3_should_not_create_service_no_parent_org(
     mock_create_service,
     mock_create_or_update_free_sms_fragment_limit,
 ):
-    app_.config["FF_SALESFORCE_CONTACT"] = True
+    app_.config["IS_GC_ORGANISATIONS"] = True
     app_.config["CRM_ORG_LIST"] = {"en": ["CDS", "TBS"]}
     with client_request.session_transaction() as session:
         session["add_service_form"] = dict(
@@ -287,7 +287,7 @@ def test_wizard_flow_with_step_3b_should_create_service(
 ):
     mocker.patch("app.service_api_client.is_service_name_unique", return_value=True)
     mocker.patch("app.service_api_client.is_service_email_from_unique", return_value=True)
-    app_.config["FF_SALESFORCE_CONTACT"] = True
+    app_.config["IS_GC_ORGANISATIONS"] = True
     app_.config["CRM_ORG_LIST"] = {"en": ["CDS", "TBS"]}
     with client_request.session_transaction() as session:
         session["add_service_form"] = dict(
@@ -316,7 +316,7 @@ def test_wizard_flow_with_step_3b_create_service_no_org(
     mock_create_service,
     mock_create_or_update_free_sms_fragment_limit,
 ):
-    app_.config["FF_SALESFORCE_CONTACT"] = True
+    app_.config["IS_GC_ORGANISATIONS"] = True
     app_.config["CRM_ORG_LIST"] = {"en": ["CDS", "TBS"]}
     with client_request.session_transaction() as session:
         session["add_service_form"] = dict(
@@ -448,7 +448,7 @@ def test_should_add_service_and_redirect_to_tour_when_no_services(
     mock_create_service_template.assert_called_once_with(
         "Example text message template",
         "sms",
-        ("Hey ((name)), I’m trying out GC Notify. Today is " "((day of week)) and my favourite colour is ((colour))."),
+        ("Hey ((name)), I’m trying out GC Notify. Today is ((day of week)) and my favourite colour is ((colour))."),
         101,
     )
 
@@ -652,17 +652,14 @@ def test_non_safelist_user_cannot_create_service(
     )
 
 
-def test_should_return_form_errors_when_service_name_and_email_combined_too_long(
+def test_should_return_form_errors_when_service_name_exceeds_byte_limit(
     client_request,
     mock_get_organisation_by_domain,
     mock_service_email_from_is_unique,
     mock_service_name_is_unique,
 ):
-    """Test that long unicode service names combined with email addresses are rejected"""
-    # This is the test case from the bug report - 179 character service name with accented characters
-    # which when MIME-encoded in the email header becomes much longer
-    long_service_name = "ééééééééééééééééééééééééééééé ééééééééééééééééééééééééééééé ééééééééééééééééééééééééééééé ééééééééééééééééééééééééééééé ééééééééééééééééééééééééééééé ééééééééééééééééééééééééééééé"
-    email_from = "abc-1234-12345-1234567-1234567"
+    # 100 characters but 200 UTF-8 bytes
+    long_service_name = "é" * 150
 
     with client_request.session_transaction() as session:
         session["add_service_form"] = dict(default_branding=FieldWithLanguageOptions.ENGLISH_OPTION_VALUE)
@@ -671,17 +668,16 @@ def test_should_return_form_errors_when_service_name_and_email_combined_too_long
         "main.add_service",
         _data={
             "name": long_service_name,
-            "email_from": email_from,
+            "email_from": "abc-1234",
         },
         current_step="choose_service_name",
         _expected_status=200,
     )
 
-    # Check that the error message is displayed
-    assert "Your service name and email address combined are too long" in page.text
+    assert "This cannot exceed 150 characters in length." in (normalize_spaces(page.text))
 
 
-def test_should_allow_service_name_and_email_when_combined_length_is_acceptable(
+def test_should_allow_max_length_service_name_with_max_length_email_from(
     client_request,
     mock_get_organisation_by_domain,
     mock_service_email_from_is_unique,
@@ -689,10 +685,9 @@ def test_should_allow_service_name_and_email_when_combined_length_is_acceptable(
     mock_create_service,
     mock_create_or_update_free_sms_fragment_limit,
 ):
-    """Test that reasonable service names with unicode characters are still allowed"""
-    # A shorter service name with unicode characters should pass validation
-    reasonable_service_name = "Service de notification | Notification service"
-    email_from = "notification-service"
+    """Independent max lengths for name and email_from are always accepted together"""
+    reasonable_service_name = "é" * 75
+    email_from = "a" * 64
 
     with client_request.session_transaction() as session:
         session["add_service_form"] = dict(default_branding=FieldWithLanguageOptions.ENGLISH_OPTION_VALUE)

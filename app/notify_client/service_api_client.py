@@ -65,11 +65,11 @@ class ServiceAPIClient(NotifyAdminAPIClient):
         """
         return self.get("/service", params=params_dict)
 
-    def get_stats_by_month(self, filter_heartbeats=False):
+    def get_stats_by_month(self):
         """
         Retrieve notifications stats by month.
         """
-        return self.get("/service/delivered-notifications-stats-by-month-data", params={"filter_heartbeats": filter_heartbeats})
+        return self.get("/service/delivered-notifications-stats-by-month-data")
 
     def find_services_by_name(self, service_name):
         return self.get("/service/find-services-by-name", params={"service_name": service_name})
@@ -186,8 +186,8 @@ class ServiceAPIClient(NotifyAdminAPIClient):
         return self.update_service(service_id, **properties)
 
     @cache.delete("service-{service_id}")
-    def archive_service(self, service_id):
-        return self.post("/service/{}/archive".format(service_id), data=None)
+    def archive_service(self, service_id, user_id):
+        return self.post("/service/{}/archive/{}".format(service_id, user_id), data=None)
 
     @cache.delete("service-{service_id}")
     def suspend_service(self, service_id, user_id):
@@ -321,7 +321,7 @@ class ServiceAPIClient(NotifyAdminAPIClient):
             endpoint = "{base}/version/{version}".format(base=endpoint, version=version)
         return self.get(endpoint)
 
-    @cache.set("template-{template_id}-versions")
+    @cache.set_service_owned("template-{template_id}-versions")
     def get_service_template_versions(self, service_id, template_id):
         """
         Retrieve a list of versions for a template
@@ -409,7 +409,7 @@ class ServiceAPIClient(NotifyAdminAPIClient):
     def get_annual_limit_stats(self, service_id: str):
         """
         Retrieve annual limit statistics from Redis for a specific service.
-        This endpoint will automatically seed Redis with billable units data if FF_USE_BILLABLE_UNITS is enabled.
+        This endpoint will automatically seed Redis with billable units data.
 
         Args:
             service_id (str): UUID of the service to get statistics for

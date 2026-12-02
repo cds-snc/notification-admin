@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useRef, useEffect } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
+import { DOMParser } from "@tiptap/pm/model";
 import MenuBar from "./MenuBar";
 
 import Document from "@tiptap/extension-document";
@@ -23,15 +24,66 @@ import { RTLBlock } from "./CustomComponents/RTLNode";
 import VariableMark from "./CustomComponents/VariableMark";
 import MarkdownLink from "./CustomComponents/MarkdownLink";
 import BlockquoteMarkdown from "./CustomComponents/BlockquoteMarkdown";
+import SmsPlainTextMarkdown, {
+  SmsText,
+} from "./CustomComponents/SmsPlainTextMarkdown";
 import { scanConditionalBodyForClose } from "./CustomComponents/Conditional/MarkdownIt";
 import convertVariablesToSpans from "./utils/convertVariablesToSpans";
 import { Markdown } from "tiptap-markdown";
-import "./editor.compiled.css";
 import LinkModal from "./LinkModal";
 import MenubarShortcut from "./MenubarShortcut";
 import { EditorProvider } from "./EditorContext";
 import { AnnouncerPlugin } from "./AnnouncerPlugin";
 import { shortcuts, translations } from "./localization";
+
+// Preserve literal backticks when loading and saving email templates. The editor
+// has no code mark: parsing backticks would strip them, while the default text
+// serializer would add backslashes. Disable that parsing and remove only backtick
+// escapes on serialization, retaining the default HTML and other Markdown escaping.
+// SMS handles literal text separately through SmsText and SmsPlainTextMarkdown.
+const EmailText = Text.extend({
+  addStorage() {
+    return {
+      markdown: {
+        serialize(state, node) {
+          const start = state.out.length;
+          // Retain tiptap-markdown's default HTML and Markdown text escaping.
+          state.text(node.text.replace(/</g, "&lt;").replace(/>/g, "&gt;"));
+          // state.text doubles literal backslashes before escaping backticks.
+          // Remove only the added backtick escape, leaving those pairs intact.
+          state.out =
+            state.out.slice(0, start) +
+            state.out.slice(start).replace(/\\`/g, "`");
+        },
+        parse: {
+          setup(markdownit) {
+            // Email has no code mark, so backticks must remain literal text.
+            markdownit.disable("backticks");
+          },
+        },
+      },
+    };
+  },
+});
+
+// In TipTap 3, `editor.view` returns a Proxy stub (which is truthy) until the
+// underlying ProseMirror view is actually mounted. Accessing most properties on
+// that stub — e.g. `dom`, `coordsAtPos`, `posAtDOM` — THROWS:
+//   "[tiptap error]: The editor view is not available. Cannot access
+//    view['dom']. The editor may not be mounted yet."
+// Optional chaining (`editor?.view?.dom`) does NOT protect against this because
+// the `.dom` getter on the stub is what throws. Effects can run after the
+// editor instance exists but before its view is mounted (timing-dependent,
+// which is why this surfaces intermittently on some browsers), so we must guard
+// every real view access with this helper.
+const isEditorViewMounted = (editor) => {
+  if (!editor || editor.isDestroyed) return false;
+  try {
+    return !!editor.view?.dom;
+  } catch {
+    return false;
+  }
+};
 
 const SimpleEditor = ({
   inputId,
@@ -42,7 +94,9 @@ const SimpleEditor = ({
   initialMode,
   preferenceUpdateUrl,
   csrfToken,
+  templateType = "email",
 }) => {
+  const isSms = templateType === "sms";
   const t = translations[lang] || translations.en;
   const [isLinkModalVisible, setLinkModalVisible] = useState(false);
   const [modalPosition, setModalPosition] = useState({ top: 0, left: 0 });
@@ -111,58 +165,67 @@ const SimpleEditor = ({
   }, [isMarkdownView, modeInputId]);
 
   const editor = useEditor({
+    immediatelyRender: false,
     shouldRerenderOnTransaction: true,
     extensions: [
       // Core extensions - required for basic functionality
       Document,
       Paragraph,
-      Text,
+      isSms ? SmsText : EmailText,
       HardBreak,
       History,
 
       // Universal announcer for all nodes and marks
       AnnouncerPlugin(t, announcerRef),
 
-      // Node extensions that match toolbar features
-      Heading.configure({
-        levels: [1, 2], // Only allow H2 and H3 as shown in toolbar
-      }),
-      Blockquote.configure({
-        content: "block+", // Allow any block content inside blockquotes (paragraphs, lists, etc.)
-      }),
-      BulletList.configure({
-        HTMLAttributes: {
-          role: "list",
-        },
-      }),
-      OrderedList.configure({
-        HTMLAttributes: {
-          role: "list",
-        },
-      }),
-      ListItem,
-      HorizontalRule.configure({
-        HTMLAttributes: {
-          role: "separator",
-        },
-      }),
+      // Node extensions that match toolbar features - not available in SMS
+      ...(!isSms
+        ? [
+            Heading.configure({
+              levels: [1, 2], // Only allow H2 and H3 as shown in toolbar
+            }),
+            Blockquote.configure({
+              content: "block+", // Allow any block content inside blockquotes (paragraphs, lists, etc.)
+            }),
+            BulletList.configure({
+              HTMLAttributes: {
+                role: "list",
+              },
+            }),
+            OrderedList.configure({
+              HTMLAttributes: {
+                role: "list",
+              },
+            }),
+            ListItem,
+            HorizontalRule.configure({
+              HTMLAttributes: {
+                role: "separator",
+              },
+            }),
+          ]
+        : []),
       ConditionalNode.configure({
         prefix: conditionalText.prefix,
         suffix: conditionalText.suffix,
         defaultCondition: conditionalText.defaultCondition,
         conditionAriaLabel: conditionalText.conditionAriaLabel,
       }),
-      // Mark extensions that match toolbar features
-      Bold.configure({
-        HTMLAttributes: {
-          role: "status",
-        },
-      }),
-      Italic.configure({
-        HTMLAttributes: {
-          role: "status",
-        },
-      }),
+      // Mark extensions that match toolbar features - not available in SMS
+      ...(!isSms
+        ? [
+            Bold.configure({
+              HTMLAttributes: {
+                role: "status",
+              },
+            }),
+            Italic.configure({
+              HTMLAttributes: {
+                role: "status",
+              },
+            }),
+          ]
+        : []),
       ConditionalInlineMark.configure({
         prefix: conditionalText.prefix,
         suffix: conditionalText.suffix,
@@ -170,19 +233,21 @@ const SimpleEditor = ({
         conditionAriaLabel: conditionalText.conditionAriaLabel,
       }),
       VariableMark,
-      MarkdownLink.configure({
-        openOnClick: false,
-        HTMLAttributes: {
-          class: "link",
-        },
-      }),
-      // TextAlign.configure({
-      //   types: ["heading", "paragraph"],
-      // }),
-      EnglishBlock.configure({}),
+      // Links and language/RTL blocks are not available in SMS
+      ...(!isSms
+        ? [
+            MarkdownLink.configure({
+              openOnClick: false,
+              HTMLAttributes: {
+                class: "link",
+              },
+            }),
+            EnglishBlock.configure({}),
+            FrenchBlock.configure({}),
+            RTLBlock,
+          ]
+        : []),
       // Register our Alt+F10 shortcut extension so it only fires when the editor is focused
-      FrenchBlock.configure({}),
-      RTLBlock,
       MenubarShortcut,
 
       // Add Markdown extension with paste handling enabled
@@ -196,8 +261,9 @@ const SimpleEditor = ({
         transformPastedText: true, // Transform pasted text to markdown
         transformCopiedText: true, // Transform copied text to markdown
       }),
-      // Custom blockquote markdown handling (accept '^' inbound)
-      BlockquoteMarkdown,
+      // Custom blockquote markdown handling (accept '^' inbound) - not needed in SMS
+      // SMS has no formatting extensions, so markdown syntax must render as literal text
+      ...(!isSms ? [BlockquoteMarkdown] : [SmsPlainTextMarkdown]),
     ],
     editorProps: {
       attributes: {
@@ -218,7 +284,10 @@ const SimpleEditor = ({
           // Normalize pasted blockquote markers: convert leading '>' to '^'
           // for storage/markdown consistency while allowing the RTE to
           // render normal blockquotes via inbound normalization on parse.
-          const normalizedForStorage = text.replace(/^(\s*)>/gm, "$1^");
+          // SMS has no blockquote support, so pasted text is left as-is.
+          const normalizedForStorage = isSms
+            ? text
+            : text.replace(/^(\s*)>/gm, "$1^");
 
           // Use the same markdown conversion logic as the markdown switch handler
           // This ensures pasted markdown is processed consistently
@@ -238,7 +307,7 @@ const SimpleEditor = ({
       // Prefer TipTap's view coordsAtPos if available — it's reliable for
       // collapsed selections and complex node structures.
       const sel = editor?.state?.selection;
-      if (editor?.view && sel) {
+      if (isEditorViewMounted(editor) && sel) {
         const pos = sel.from;
         const coords = editor.view.coordsAtPos(pos);
         if (coords) {
@@ -290,7 +359,9 @@ const SimpleEditor = ({
       // If anything goes wrong computing the rect, fall back to opening
       // the modal roughly in the editor area (center top) so it remains usable.
       try {
-        const edRect = editor?.view?.dom?.getBoundingClientRect?.();
+        const edRect = isEditorViewMounted(editor)
+          ? editor.view.dom.getBoundingClientRect?.()
+          : null;
         const left = (edRect?.left || 0) + 20;
         const top = (edRect?.top || 0) + 40;
         setModalPosition({ top, left });
@@ -307,7 +378,7 @@ const SimpleEditor = ({
   const computeModalPosition = () => {
     try {
       const selState = editor?.state?.selection;
-      if (editor?.view && selState) {
+      if (isEditorViewMounted(editor) && selState) {
         const pos = selState.from;
         const coords = editor.view.coordsAtPos(pos);
         if (coords) {
@@ -383,14 +454,14 @@ const SimpleEditor = ({
 
   // Set initial content as Markdown after editor is created
   React.useEffect(() => {
-    if (!editor) return;
+    if (!editor || editor.isDestroyed) return;
     // Convert inbound stored caret markers '^' back to '>' so the RTE
     // renders normal blockquotes. We then set the markdownValue to the
     // original stored content (so Markdown view shows '^').
-    const inboundForEditor = (initialContent || "").replace(
-      /^(\s*)\^/gm,
-      "$1>",
-    );
+    // SMS has no blockquote support, so caret markers are left untouched.
+    const inboundForEditor = isSms
+      ? initialContent || ""
+      : (initialContent || "").replace(/^(\s*)\^/gm, "$1>");
     editor.commands.setContent(inboundForEditor);
     setMarkdownValue(initialContent || "");
   }, [editor, initialContent]);
@@ -401,7 +472,7 @@ const SimpleEditor = ({
   // select-all matches mouse select-all for block toggles.
   // Hopefully tiptap will fix this upstream one day! (https://github.com/ueberdosis/tiptap/issues/6260)
   React.useEffect(() => {
-    if (!editor || !editor.view || !editor.view.dom) return;
+    if (!isEditorViewMounted(editor)) return;
     const dom = editor.view.dom;
 
     const onCaptureKeyDown = (e) => {
@@ -454,7 +525,12 @@ const SimpleEditor = ({
 
     dom.addEventListener("keydown", onCaptureKeyDown, true);
     return () => dom.removeEventListener("keydown", onCaptureKeyDown, true);
-  }, [editor]);
+    // `isMarkdownView` is a dependency because the ProseMirror view is only
+    // mounted while the RTE (EditorContent) is rendered. When starting in — or
+    // switching to — markdown mode the view is unmounted, so this effect must
+    // re-run when the mode changes to (re)attach the listener once the view is
+    // available again.
+  }, [editor, isMarkdownView]);
 
   // Update hidden input field when content changes
   React.useEffect(() => {
@@ -499,7 +575,10 @@ const SimpleEditor = ({
         // Clean up HardBreak backslash continuations
         markdown = cleanMarkdownSerialization(markdown);
 
-        markdown = markdown.replace(/^(\s*)>/gm, "$1^");
+        // SMS has no blockquote support, so a leading '>' is literal text.
+        if (!isSms) {
+          markdown = markdown.replace(/^(\s*)>/gm, "$1^");
+        }
         updateHiddenInputValue(markdown);
       } catch (error) {
         console.error("Error getting markdown:", error);
@@ -554,8 +633,11 @@ const SimpleEditor = ({
       return;
     }
 
-    // Convert caret markers '^' to '>' so the editor renders blockquotes
-    const convertedForEditor = markdownText.replace(/^(\s*)\^/gm, "$1>");
+    // Convert caret markers '^' to '>' so the editor renders blockquotes.
+    // SMS has no blockquote support, so caret markers are left untouched.
+    const convertedForEditor = isSms
+      ? markdownText
+      : markdownText.replace(/^(\s*)\^/gm, "$1>");
 
     // Normalize multi-line conditional markers to ensure they start and end
     // on their own paragraph when converting from markdown to rich content.
@@ -610,28 +692,49 @@ const SimpleEditor = ({
     // Only matches when there's NO space already (so `# heading` is left alone)
     // This only happens during markdown-to-editor conversion, not during typing
     // TODO: When no more templates contain these typos, we can remove this code
+    // SMS has no heading support, so leading '#' characters are literal text.
     let fixedHeadingSpacing = normalizedForEditor;
-    // Process ## first to avoid backtracking issues with single #
-    fixedHeadingSpacing = fixedHeadingSpacing.replace(
-      /^##(?! )(\S)/gm,
-      "## $1",
-    );
-    // Then process single #, but exclude cases where it's followed by another #
-    fixedHeadingSpacing = fixedHeadingSpacing.replace(
-      /^#(?!#)(?! )(\S)/gm,
-      "# $1",
-    );
+    if (!isSms) {
+      // Process ## first to avoid backtracking issues with single #
+      fixedHeadingSpacing = fixedHeadingSpacing.replace(
+        /^##(?! )(\S)/gm,
+        "## $1",
+      );
+      // Then process single #, but exclude cases where it's followed by another #
+      fixedHeadingSpacing = fixedHeadingSpacing.replace(
+        /^#(?!#)(?! )(\S)/gm,
+        "# $1",
+      );
+    }
 
-    // For content with conditionals, use insertContent directly with markdown
-    // (don't convert to HTML spans - let the markdown parser handle everything)
+    // SMS text must always go through its markdown parser so literal HTML and
+    // entities are preserved as text. Conditionals also require markdown
+    // parsing so their custom nodes are created.
     const hasConditionals = /\(\([^?\n)]+\?\?[\s\S]*?\)\)/.test(
       fixedHeadingSpacing,
     );
+    const insertSmsContent = () => {
+      const parsedHtml = editor.storage.markdown.parser.parse(
+        fixedHeadingSpacing,
+        { inline: insertMode },
+      );
+      const container = document.createElement("div");
+      container.innerHTML = parsedHtml;
+      const content = DOMParser.fromSchema(editor.schema).parseSlice(
+        container,
+        {
+          preserveWhitespace: true,
+          ...(insertMode ? { context: editor.state.selection.$from } : {}),
+        },
+      ).content;
+      editor.commands.insertContent(content);
+    };
 
     if (insertMode) {
       // For pasting: insert at cursor position
-      if (hasConditionals) {
-        // Use markdown parser for complex content with conditionals
+      if (isSms) {
+        insertSmsContent();
+      } else if (hasConditionals) {
         editor.commands.insertContent(fixedHeadingSpacing);
       } else {
         // For simple content without conditionals, convert variables to spans
@@ -641,8 +744,9 @@ const SimpleEditor = ({
     } else {
       // For switching from markdown view: replace all content
       editor.commands.clearContent();
-      if (hasConditionals) {
-        // Use markdown parser
+      if (isSms) {
+        insertSmsContent();
+      } else if (hasConditionals) {
         editor.commands.insertContent(fixedHeadingSpacing);
       } else {
         // Convert to spans for efficiency
@@ -659,7 +763,7 @@ const SimpleEditor = ({
   };
 
   const toggleViewMode = () => {
-    if (!editor) return;
+    if (!editor || editor.isDestroyed) return;
 
     // Track the mode switch in Google Analytics
     if (typeof gtag === "function") {
@@ -703,8 +807,11 @@ const SimpleEditor = ({
       });
       // Clean up HardBreak backslash continuations
       markdown = cleanMarkdownSerialization(markdown);
-      // Normalize outgoing markdown to use '^' instead of '>'
-      markdown = markdown.replace(/^(\s*)>/gm, "$1^");
+      // Normalize outgoing markdown to use '^' instead of '>'.
+      // SMS has no blockquote support, so a leading '>' is literal text.
+      if (!isSms) {
+        markdown = markdown.replace(/^(\s*)>/gm, "$1^");
+      }
       setMarkdownValue(markdown);
     }
 
@@ -742,6 +849,7 @@ const SimpleEditor = ({
   // Feature flag: show a single context-aware conditional button in the toolbar.
   // When false, show separate block/inline conditional buttons.
   const useUnifiedConditionalButton = false;
+  const editorReady = editor && !editor.isDestroyed;
 
   return (
     <EditorProvider lang={lang}>
@@ -749,15 +857,18 @@ const SimpleEditor = ({
         <span id={shortcutHintId} className="sr-only">
           {shortcutHintText}
         </span>
-        <MenuBar
-          editor={editor}
-          openLinkModal={openLinkModal}
-          onToggleMarkdownView={toggleViewMode}
-          isMarkdownView={isMarkdownView}
-          toggleLabel={toggleLabel}
-          useUnifiedConditionalButton={useUnifiedConditionalButton}
-        />
-        <div className="editor-content">
+        {editorReady && (
+          <MenuBar
+            editor={editor}
+            openLinkModal={openLinkModal}
+            onToggleMarkdownView={toggleViewMode}
+            isMarkdownView={isMarkdownView}
+            toggleLabel={toggleLabel}
+            useUnifiedConditionalButton={useUnifiedConditionalButton}
+            templateType={templateType}
+          />
+        )}
+        <div className="editor-content" aria-busy={!editorReady}>
           <div
             ref={announcerRef}
             data-testid={`${labelId}-cursor-announcer`}
@@ -767,6 +878,7 @@ const SimpleEditor = ({
           ></div>
           {isMarkdownView ? (
             <textarea
+              disabled={!editorReady}
               value={markdownValue}
               onChange={(event) => {
                 setMarkdownValue(event.target.value);
@@ -789,19 +901,21 @@ const SimpleEditor = ({
               spellCheck="false"
               data-testid="template-content"
             ></textarea>
-          ) : (
+          ) : editorReady ? (
             <EditorContent editor={editor} data-testid="rte-editor" />
-          )}
+          ) : null}
         </div>
-        <LinkModal
-          editor={editor}
-          isVisible={isLinkModalVisible}
-          position={modalPosition}
-          onClose={() => {
-            setLinkModalVisible(false);
-          }}
-          onSavedLink={() => {}}
-        />
+        {editorReady && (
+          <LinkModal
+            editor={editor}
+            isVisible={isLinkModalVisible}
+            position={modalPosition}
+            onClose={() => {
+              setLinkModalVisible(false);
+            }}
+            onSavedLink={() => {}}
+          />
+        )}
       </div>
     </EditorProvider>
   );

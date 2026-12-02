@@ -6,7 +6,7 @@ from unittest.mock import mock_open
 import pytest
 from flask import url_for
 from freezegun import freeze_time
-from notifications_python_client.errors import APIError
+from notifications_python_client.errors import APIError, HTTPError
 from PyPDF2.utils import PdfReadError
 
 from tests.conftest import (
@@ -16,6 +16,7 @@ from tests.conftest import (
     create_notification,
     mock_get_notification,
     normalize_spaces,
+    set_config,
 )
 
 
@@ -260,6 +261,217 @@ def test_notification_status_page_shows_attachments_with_links(
     )
 
     assert "Download it https://example.com/test.pdf" in page.select_one(".email-message-body").text
+
+
+def test_notification_status_page_prefers_personalisation_attachments_over_template_attachments_when_just_sent(
+    client_request,
+    mocker,
+    service_one,
+    fake_uuid,
+):
+    notification = create_notification(
+        template_type="email",
+        personalisation={
+            "poster": {
+                "document": {
+                    "sending_method": "attach",
+                    "filename": "poster.pdf",
+                    "file_size": 694807,
+                    "url": "https://example.com/poster.pdf",
+                }
+            }
+        },
+    )
+    notification["template"]["files"] = [{"name": "admin-file.pdf", "file_size": 694807}]
+
+    mocker.patch(
+        "app.notification_api_client.get_notification",
+        return_value=notification,
+    )
+    mocker.patch(
+        "app.models.service.Service.get_template_attachments",
+        return_value=[{"name": "admin-file.pdf", "file_size": 694807, "status": "uploaded"}],
+    )
+
+    page = client_request.get(
+        "main.view_notification",
+        service_id=service_one["id"],
+        notification_id=fake_uuid,
+        just_sent=True,
+    )
+
+    assert "poster.pdf — 694.8 kB" in str(page)
+    assert "admin-file.pdf" not in str(page)
+
+
+def test_notification_status_page_shows_historical_template_attach_from_personalisation(
+    client_request,
+    mocker,
+    service_one,
+    fake_uuid,
+    app_,
+):
+    # The API embeds template-level file attachments into personalisation with
+    # sending_method="template_attach" when the notification is sent.
+    notification = create_notification(
+        template_type="email",
+        personalisation={
+            "name": "Jo",
+            "_file_0": {
+                "document": {
+                    "sending_method": "template_attach",
+                    "filename": "historical-file.pdf",
+                    "file_size": 694807,
+                    "url": "https://example.com/historical-file.pdf",
+                }
+            },
+        },
+    )
+
+    mocker.patch(
+        "app.notification_api_client.get_notification",
+        return_value=notification,
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [service_one["id"]]):
+        page = client_request.get(
+            "main.view_notification",
+            service_id=service_one["id"],
+            notification_id=fake_uuid,
+        )
+
+    assert "Attachments" in [h2.text for h2 in page.select("h2")]
+    assert "historical-file.pdf — 694.8 kB" in str(page)
+
+
+def test_notification_status_page_does_not_call_live_api_for_historical_view(
+    client_request,
+    mocker,
+    service_one,
+    fake_uuid,
+):
+    # Historical views should never call the live template attachments API;
+    # they rely solely on personalisation data recorded at send time.
+    notification = create_notification(template_type="email", personalisation={"name": "Jo"})
+
+    mocker.patch(
+        "app.notification_api_client.get_notification",
+        return_value=notification,
+    )
+    mock_get_attachments = mocker.patch(
+        "app.models.service.Service.get_template_attachments",
+        return_value=[{"name": "live-file.pdf", "file_size": 694807, "status": "uploaded"}],
+    )
+
+    page = client_request.get(
+        "main.view_notification",
+        service_id=service_one["id"],
+        notification_id=fake_uuid,
+    )
+
+    mock_get_attachments.assert_not_called()
+    assert "live-file.pdf" not in str(page)
+
+
+def test_notification_status_page_template_attach_personalisation_wins_over_live_api_when_just_sent(
+    client_request,
+    mocker,
+    service_one,
+    fake_uuid,
+    app_,
+):
+    # template_attach entries in personalisation should take priority over the
+    # live template attachments API, just as "attach" entries do.
+    notification = create_notification(
+        template_type="email",
+        personalisation={
+            "_file_0": {
+                "document": {
+                    "sending_method": "template_attach",
+                    "filename": "personalisation-file.pdf",
+                    "file_size": 694807,
+                    "url": "https://example.com/personalisation-file.pdf",
+                }
+            }
+        },
+    )
+
+    mocker.patch(
+        "app.notification_api_client.get_notification",
+        return_value=notification,
+    )
+    mock_live_api = mocker.patch(
+        "app.models.service.Service.get_template_attachments",
+        return_value=[{"name": "live-file.pdf", "file_size": 694807, "status": "uploaded"}],
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [service_one["id"]]):
+        page = client_request.get(
+            "main.view_notification",
+            service_id=service_one["id"],
+            notification_id=fake_uuid,
+            just_sent=True,
+        )
+
+    mock_live_api.assert_not_called()
+    assert "personalisation-file.pdf — 694.8 kB" in str(page)
+    assert "live-file.pdf" not in str(page)
+
+
+def test_notification_status_page_shows_template_attach_for_any_service(
+    client_request,
+    mocker,
+    service_one,
+    fake_uuid,
+    app_,
+):
+    notification = create_notification(
+        template_type="email",
+        personalisation={
+            "_file_0": {
+                "document": {
+                    "sending_method": "template_attach",
+                    "filename": "flagged-file.pdf",
+                    "file_size": 694807,
+                }
+            }
+        },
+    )
+    mocker.patch("app.notification_api_client.get_notification", return_value=notification)
+
+    page = client_request.get(
+        "main.view_notification",
+        service_id=service_one["id"],
+        notification_id=fake_uuid,
+    )
+
+    assert "Attachments" in [h2.text for h2 in page.select("h2")]
+    assert "flagged-file.pdf" in str(page)
+
+
+def test_notification_status_page_does_not_call_live_api_for_any_service(
+    client_request,
+    mocker,
+    service_one,
+    fake_uuid,
+    app_,
+):
+    notification = create_notification(template_type="email", personalisation={"name": "Jo"})
+    mocker.patch("app.notification_api_client.get_notification", return_value=notification)
+    mock_live_api = mocker.patch(
+        "app.models.service.Service.get_template_attachments",
+        return_value=[{"name": "live-file.pdf", "file_size": 694807, "status": "uploaded"}],
+    )
+
+    page = client_request.get(
+        "main.view_notification",
+        service_id=service_one["id"],
+        notification_id=fake_uuid,
+        just_sent=True,
+    )
+
+    mock_live_api.assert_not_called()
+    assert "live-file.pdf" not in str(page)
 
 
 @pytest.mark.parametrize("message_type, has_problem_address_filter", [("sms", False), ("email", True)])
@@ -920,3 +1132,186 @@ def test_cancelling_a_letter_calls_the_api(
     )
 
     assert cancel_endpoint.called
+
+
+def _scheduled_notification(template_type, scheduled_for="2099-01-22T20:52:00.000000+00:00"):
+    notification = create_notification(template_type=template_type, notification_status="created")
+    notification["scheduled_for"] = scheduled_for
+    return notification
+
+
+@pytest.mark.parametrize(
+    "template_type, expected_title, expected_button",
+    [
+        ("email", "Scheduled email", "Cancel scheduled email"),
+        ("sms", "Scheduled text message", "Cancel scheduled text message"),
+    ],
+)
+def test_notification_page_shows_scheduled_notification(
+    client_request,
+    mocker,
+    fake_uuid,
+    template_type,
+    expected_title,
+    expected_button,
+):
+    mocker.patch("app.notification_api_client.get_notification", return_value=_scheduled_notification(template_type))
+
+    page = client_request.get(
+        "main.view_notification",
+        service_id=SERVICE_ONE_ID,
+        notification_id=fake_uuid,
+    )
+
+    assert normalize_spaces(page.select_one("h1").text) == expected_title
+    assert (
+        normalize_spaces(page.select("main p:nth-of-type(1)")[0].text)
+        == "‘sample template’ is scheduled for 2099-01-22T20:52:00.000000+00:00 by Test User"
+    )
+    assert normalize_spaces(page.select_one(".notification-status").text) == ("Scheduled for 2099-01-22T20:52:00.000000+00:00")
+    assert page.select_one(".notification-status time.local-datetime-short")
+
+    form = page.select_one("form[action$='/cancel-scheduled']")
+    assert form["action"] == url_for("main.cancel_scheduled_notification", service_id=SERVICE_ONE_ID, notification_id=fake_uuid)
+    assert normalize_spaces(form.select_one("button").text) == expected_button
+    assert page.select_one(".back-link")["href"] == url_for("main.service_dashboard", service_id=SERVICE_ONE_ID)
+
+
+def test_notification_page_hides_scheduled_by_when_just_sent(
+    client_request,
+    mocker,
+    fake_uuid,
+):
+    mocker.patch("app.notification_api_client.get_notification", return_value=_scheduled_notification("email"))
+
+    page = client_request.get(
+        "main.view_notification",
+        service_id=SERVICE_ONE_ID,
+        notification_id=fake_uuid,
+        just_sent=True,
+    )
+
+    assert (
+        normalize_spaces(page.select("main p:nth-of-type(1)")[0].text)
+        == "‘sample template’ is scheduled for 2099-01-22T20:52:00.000000+00:00"
+    )
+
+
+def test_notification_page_shows_api_key_that_scheduled_notification(
+    client_request,
+    mocker,
+    fake_uuid,
+):
+    notification = _scheduled_notification("email")
+    notification["created_by"] = None
+    notification["key_name"] = "my key"
+    mocker.patch("app.notification_api_client.get_notification", return_value=notification)
+
+    page = client_request.get(
+        "main.view_notification",
+        service_id=SERVICE_ONE_ID,
+        notification_id=fake_uuid,
+    )
+
+    assert (
+        normalize_spaces(page.select("main p:nth-of-type(1)")[0].text)
+        == "‘sample template’ is scheduled for 2099-01-22T20:52:00.000000+00:00 by API key ‘my key’"
+    )
+
+
+def test_notification_page_hides_cancel_scheduled_button_without_send_messages_permission(
+    client_request,
+    mocker,
+    fake_uuid,
+    active_user_view_permissions,
+):
+    client_request.login(active_user_view_permissions)
+    mocker.patch("app.notification_api_client.get_notification", return_value=_scheduled_notification("email"))
+
+    page = client_request.get(
+        "main.view_notification",
+        service_id=SERVICE_ONE_ID,
+        notification_id=fake_uuid,
+    )
+
+    assert "Scheduled for" in normalize_spaces(page.select_one(".notification-status").text)
+    assert not page.select("form[action$='/cancel-scheduled']")
+
+
+def test_notification_page_does_not_show_scheduled_ui_for_sent_notifications(
+    client_request,
+    mocker,
+    fake_uuid,
+):
+    notification = create_notification(template_type="email", notification_status="sending")
+    notification["scheduled_for"] = None
+    mocker.patch("app.notification_api_client.get_notification", return_value=notification)
+
+    page = client_request.get(
+        "main.view_notification",
+        service_id=SERVICE_ONE_ID,
+        notification_id=fake_uuid,
+    )
+
+    assert normalize_spaces(page.select_one("h1").text) == "Email sent"
+    assert normalize_spaces(page.select_one(".notification-status").text) == "In transit"
+    assert not page.select("form[action$='/cancel-scheduled']")
+
+
+def test_cancel_scheduled_notification_redirects_to_dashboard(
+    client_request,
+    mocker,
+    fake_uuid,
+):
+    mock_cancel = mocker.patch("app.notification_api_client.cancel_scheduled_notification")
+
+    client_request.post(
+        "main.cancel_scheduled_notification",
+        service_id=SERVICE_ONE_ID,
+        notification_id=fake_uuid,
+        _expected_redirect=url_for("main.service_dashboard", service_id=SERVICE_ONE_ID),
+    )
+
+    mock_cancel.assert_called_once_with(SERVICE_ONE_ID, fake_uuid)
+    with client_request.session_transaction() as session:
+        assert session["_flashes"] == [("default_with_tick", "Scheduled message cancelled")]
+
+
+def test_cancel_scheduled_notification_shows_error_if_already_sent(
+    client_request,
+    mocker,
+    fake_uuid,
+):
+    mocker.patch(
+        "app.notification_api_client.cancel_scheduled_notification",
+        side_effect=HTTPError(response=mocker.Mock(status_code=400, json=dict), message="already sent"),
+    )
+
+    client_request.post(
+        "main.cancel_scheduled_notification",
+        service_id=SERVICE_ONE_ID,
+        notification_id=fake_uuid,
+        _expected_redirect=url_for("main.view_notification", service_id=SERVICE_ONE_ID, notification_id=fake_uuid),
+    )
+
+    with client_request.session_transaction() as session:
+        assert session["_flashes"] == [("error", "This message has already been sent and can no longer be cancelled.")]
+
+
+def test_cancel_scheduled_notification_requires_send_messages_permission(
+    client_request,
+    mocker,
+    fake_uuid,
+    active_user_view_permissions,
+):
+    client_request.login(active_user_view_permissions)
+    mock_cancel = mocker.patch("app.notification_api_client.cancel_scheduled_notification")
+
+    client_request.post(
+        "main.cancel_scheduled_notification",
+        service_id=SERVICE_ONE_ID,
+        notification_id=fake_uuid,
+        _expected_status=403,
+    )
+
+    mock_cancel.assert_not_called()

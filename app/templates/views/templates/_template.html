@@ -16,8 +16,9 @@
     {% if current_user.has_permissions('send_messages', restrict_admin_usage=True) %}
       <h2 class="heading-medium">{{ heading }}</h2>
 
-      {{ remaining_messages_summary(dailyLimit, dailyUsed, yearlyLimit, yearlyUsed, notification_type, yearlyRemaining == 0 or dailyRemaining == 0, verbose=True, use_billable_units=config["FF_USE_BILLABLE_UNITS"]) }}
-      {% if yearlyRemaining > 0 and dailyRemaining > 0 %}
+      {{ remaining_messages_summary(dailyLimit, dailyUsed, yearlyLimit, yearlyUsed, notification_type, yearlyRemaining == 0 or dailyRemaining == 0, verbose=True) }}
+      {# When today's limit is used up, messages can still be scheduled for a later day, unless the SMS is bigger than a whole day's limit #}
+      {% if yearlyRemaining > 0 and (fragment_count is none or fragment_count <= dailyLimit) %}
         <div class="mb-12 mt-12" data-testid="send-buttons">
           <a href="{{ url_for('.add_recipients', service_id=current_service.id, template_id=template.id) }}" class="button" data-testid="add-recipients">
             {{ _('Yes, add recipients') }}

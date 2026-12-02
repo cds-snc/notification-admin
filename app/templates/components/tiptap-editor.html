@@ -35,19 +35,20 @@
 
                 if (!window.tiptapLoaded) {
                     var script = document.createElement('script');
-                    script.src = '{{ asset_url("javascripts/tiptap.min.js") }}';
+                    script.type = 'module';
+                    script.src = '{% if vite_dev_server %}http://localhost:5173/app/assets/javascripts/tiptap/editor.js{% else %}{{ asset_url("javascripts/tiptap.min.js") }}{% endif %}';
                     script.nonce = '{{ request_nonce }}';
                     script.onload = function() {
                         window.tiptapLoaded = true;
                         if (window.Tiptap) {
-                            Tiptap.load(document.getElementById('tiptap-editor-{{ editorId }}'), '{{ editorId }}', '{{ labelId }}', {{ initialContent | tojson  }}, '{{ current_lang }}', '{{ editorId }}_mode', initialMode, preferenceUpdateUrl, csrfToken);
+                            Tiptap.load(document.getElementById('tiptap-editor-{{ editorId }}'), '{{ editorId }}', '{{ labelId }}', {{ initialContent | tojson  }}, '{{ current_lang }}', '{{ editorId }}_mode', initialMode, preferenceUpdateUrl, csrfToken, '{{ templateType }}');
                         }
                     };
                     document.head.appendChild(script);
                 } else {
                     // TipTap already loaded, initialize immediately
                     if (window.Tiptap) {
-                        Tiptap.load(document.getElementById('tiptap-editor-{{ editorId }}'), '{{ editorId }}', '{{ labelId }}', {{ initialContent | tojson }}, '{{ current_lang }}', '{{ editorId }}_mode', initialMode, preferenceUpdateUrl, csrfToken);
+                        Tiptap.load(document.getElementById('tiptap-editor-{{ editorId }}'), '{{ editorId }}', '{{ labelId }}', {{ initialContent | tojson }}, '{{ current_lang }}', '{{ editorId }}_mode', initialMode, preferenceUpdateUrl, csrfToken, '{{ templateType }}');
                     }
                 }
             </script>
