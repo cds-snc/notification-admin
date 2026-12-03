@@ -14,20 +14,21 @@
       {% for choice in choices %}
         <section class="pb-8" data-testid="header-choice-{{ choice.value }}">
           <div class="flex justify-between items-baseline">
-            <div class="flex items-baseline gap-8">
-              <h2 class="font-bold text-base" id="header-choice-{{ loop.index }}">{{ choice.label }}</h2>
-              <a href="{{ url_for('main.preview_branding', service_id=current_service.id, header=choice.value) }}"
-                 aria-describedby="header-choice-{{ loop.index }}">{{ _('Preview') }}</a>
-            </div>
+            <h2 class="font-bold text-base" id="header-choice-{{ loop.index }}">{{ choice.label }}</h2>
             {% if choice.value == current_header %}
-              <span data-testid="default-header">{{ _('(default)') }}</span>
+              <span class="inline-block px-5 py-4 border-b-2 border-transparent" data-testid="default-header">{{ _('(default)') }}</span>
             {% else %}
               <button type="submit" class="button-link" name="header" value="{{ choice.value }}"
                       aria-describedby="header-choice-{{ loop.index }}">{{ _('Make default') }}</button>
             {% endif %}
           </div>
           {% if choice.image_url or choice.brand_text %}
-            {{ header_preview(choice) }}
+            <a href="{{ url_for('main.preview_branding', service_id=current_service.id, header=choice.value) }}"
+               class="block text-black no-underline outline-none focus:shadow-outline"
+               aria-label="{{ _('Preview') }} {{ choice.label }}"
+               aria-describedby="header-choice-{{ loop.index }}">
+              {{ header_preview(choice) }}
+            </a>
           {% endif %}
         </section>
       {% endfor %}
