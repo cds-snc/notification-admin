@@ -6,7 +6,7 @@ from app.notify_client.email_branding_client import email_branding_client
 TEMPLATE_BRANDING_FIELDS = ("header_type", "header_email_branding_id", "footer_type")
 
 
-def header_choices(service, current_branding_id=None, allow_none=False):
+def header_choices(service, current_branding_id=None):
     choices = [("gc_en", _("EN-first - GC signature")), ("gc_fr", _("FR-first - GC signature"))]
     logos = (
         email_branding_client.get_all_email_branding(organisation_id=service.organisation_id) if service.organisation_id else []
@@ -16,8 +16,6 @@ def header_choices(service, current_branding_id=None, allow_none=False):
         if branding_id and not any(str(logo["id"]) == str(branding_id) for logo in logos):
             logos.append(email_branding_client.get_email_branding(branding_id)["email_branding"])
     choices.extend((str(logo["id"]), logo["name"]) for logo in logos)
-    if allow_none:
-        choices.append(("none", _("No header")))
     return choices
 
 
@@ -43,19 +41,6 @@ def header_preview_choices(choices, asset_domain):
             {"value": value, "label": label, "image_url": image_url, "image_alt": image_alt, "brand_text": brand_text}
         )
     return previews
-
-
-def legacy_template_branding(service):
-    branding = service.email_branding
-    return {
-        "header_type": "custom" if branding else ("gc_fr" if service.default_branding_is_french else "gc_en"),
-        "header_email_branding_id": service.email_branding_id,
-        "footer_type": "wordmark"
-        if branding is None
-        or branding["brand_type"] in ("fip_english", "fip_french", "both_english", "both_french")
-        or branding["name"] == "canada.ca-fr"
-        else "none",
-    }
 
 
 def branding_options(branding):
