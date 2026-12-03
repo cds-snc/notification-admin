@@ -4609,3 +4609,117 @@ class TestSendingDomain:
 
     def test_sending_domain_page_404s_for_non_platform_admin(self, client_request, mock_get_service_settings_page_common, mocker):
         client_request.get("main.service_sending_domain", service_id=SERVICE_ONE_ID, _expected_status=403)
+
+
+@pytest.mark.parametrize(
+    "header, expected_type, branding_id", [("gc_en", "gc_en", None), ("gc_fr", "gc_fr", None), ("1", "custom", "1")]
+)
+def test_save_service_default_header(
+    app_, client_request, service_one, mock_get_all_email_branding, mock_update_service, header, expected_type, branding_id
+):
+    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
+    service_one["organisation"] = ORGANISATION_ID
+
+    client_request.post(".service_header_settings", service_id=SERVICE_ONE_ID, _data={"header": header})
+
+    mock_update_service.assert_called_once_with(
+        SERVICE_ONE_ID, default_header_type=expected_type, default_header_email_branding_id=branding_id
+    )
+
+
+def test_service_header_page_offers_pool_and_logo_request(
+    app_, client_request, service_one, mock_get_all_email_branding, mock_get_email_branding
+):
+    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
+    service_one["organisation"] = ORGANISATION_ID
+    page = client_request.get(".service_header_settings", service_id=SERVICE_ONE_ID)
+
+    assert page.select_one('[data-testid="header-choice-gc_en"] [data-testid="default-header"]')
+    assert not page.select_one('button[name="header"][value="gc_en"]')
+    assert page.select_one('button[name="header"][value="gc_fr"]')
+    assert page.select_one('button[name="header"][value="1"]')
+    assert not page.select_one('button[name="header"][value="none"]')
+    assert len(page.select('[data-testid^="header-choice-"] img')) == 7
+    assert len(page.select('a[href*="/preview-branding?header="]')) == 7
+    assert "Allow email templates to have no header" not in page.text
+    assert page.select_one(f'a[href="/services/{SERVICE_ONE_ID}/branding-request"]')
+
+
+@pytest.mark.parametrize("logo", ["example.png", None])
+def test_service_header_mini_preview_includes_branding_text(
+    app_, client_request, service_one, mock_get_all_email_branding, mock_get_email_branding, logo
+):
+    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
+    service_one["organisation"] = ORGANISATION_ID
+    mock_get_email_branding.side_effect = None
+    mock_get_email_branding.return_value = {
+        "email_branding": {
+            "logo": logo,
+            "text": "Test organisation <A>",
+            "alt_text_en": "English logo",
+            "alt_text_fr": "French logo",
+        }
+    }
+
+    page = client_request.get(".service_header_settings", service_id=SERVICE_ONE_ID)
+    mini_preview = page.select_one('[data-testid="header-choice-1"]')
+
+    assert "Test organisation <A>" in mini_preview.get_text()
+    image = mini_preview.find("img")
+    if logo:
+        assert image["src"].endswith("/example.png")
+        assert image["alt"] == "English logo / French logo"
+    else:
+        assert image is None
+
+
+@pytest.mark.parametrize("header", ["none", "unavailable-logo"])
+def test_service_header_rejects_unavailable_selections(
+    app_, client_request, mock_get_all_email_branding, mock_update_service, header
+):
+    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
+    client_request.post(
+        ".service_header_settings",
+        service_id=SERVICE_ONE_ID,
+        _data={"header": header},
+        _expected_status=200,
+    )
+    mock_update_service.assert_not_called()
+
+
+def test_service_header_page_is_unavailable_when_flag_disabled(app_, client_request):
+    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = False
+    client_request.get(".service_header_settings", service_id=SERVICE_ONE_ID, _expected_status=404, _test_page_title=False)
+
+
+def test_settings_shows_header_without_service_footer(
+    app_,
+    client_request,
+    mock_get_service_settings_page_common,
+    no_reply_to_email_addresses,
+    no_letter_contact_blocks,
+    mock_get_service_organisation,
+    single_sms_sender,
+):
+    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
+    page = client_request.get(".service_settings", service_id=SERVICE_ONE_ID)
+    rows = [normalize_spaces(row.text) for row in page.select("tr")]
+    assert any("Header EN-first - GC signature" in row for row in rows)
+    assert not any(row.startswith(("Email branding", "Footer")) for row in rows)
+    assert page.select_one(f'a[href="/services/{SERVICE_ONE_ID}/header"]')
+
+
+@pytest.mark.parametrize(
+    "endpoint, heading",
+    [
+        (".view_branding_settings", "Email logo"),
+        (".edit_branding_settings", "Change your logo"),
+        (".review_branding_pool", "Select another logo"),
+    ],
+)
+def test_existing_branding_screens_are_unchanged_with_new_header_enabled(
+    app_, client_request, mock_get_all_email_branding, endpoint, heading
+):
+    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
+    page = client_request.get(endpoint, service_id=SERVICE_ONE_ID, _test_page_title=False)
+    assert normalize_spaces(page.select_one("h1").text) == heading

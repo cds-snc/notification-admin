@@ -1,4 +1,5 @@
 from flask import (
+    abort,
     current_app,
     flash,
     redirect,
@@ -13,6 +14,7 @@ from notifications_python_client.errors import HTTPError
 from notifications_utils.template import HTMLEmailTemplate
 
 from app import current_service, email_branding_client, organisations_client
+from app.email_branding import header_choices, header_selection, template_header_options
 from app.main import main
 from app.main.forms import (
     BrandingGOCForm,
@@ -20,6 +22,7 @@ from app.main.forms import (
     BrandingRequestForm,
     FieldWithLanguageOptions,
     SearchByNameForm,
+    ServiceHeaderForm,
     ServiceUpdateEmailBranding,
 )
 from app.s3_client.s3_logo_client import (
@@ -279,6 +282,41 @@ def create_branding_request(service_id):
 @main.route("/services/<service_id>/preview-branding", methods=["GET", "POST"])
 @user_has_permissions("manage_service")
 def preview_branding(service_id):
+    if "header" in request.args:
+        if not current_app.config["FF_TEMPLATE_EMAIL_BRANDING"]:
+            abort(404)
+        form = ServiceHeaderForm(header=request.args["header"])
+        form.header.choices = header_choices(current_service)
+        if not form.header.validate(form):
+            abort(400)
+        header = header_selection(form.header.data)
+        if request.method == "POST":
+            if not form.validate_on_submit():
+                abort(400)
+            current_service.update(
+                default_header_type=header["header_type"],
+                default_header_email_branding_id=header["header_email_branding_id"],
+            )
+            flash(_("Setting updated"), "default_with_tick")
+            return redirect(url_for("main.service_header_settings", service_id=service_id))
+        header_options = template_header_options(header["header_type"], header["header_email_branding_id"])
+        if header_options.get("brand_logo"):
+            header_options["brand_logo"] = f"{get_logo_url()}/{header_options['brand_logo']}"
+        template = HTMLEmailTemplate(
+            {
+                "subject": _("Header"),
+                "content": "# {}\n\n{}".format(
+                    _("Email preview"), _("This preview shows how your logo will appear to recipients")
+                ),
+            },
+            asset_domain=get_logo_cdn_domain(),
+            show_footer=True,
+            **header_options,
+        )
+        return render_template(
+            "views/email-branding/branding-preview.html", template=str(template), header_preview=True, form=form
+        )
+
     # save branding on post
     if request.method == "POST":
         current_service.update(email_branding=session["branding_to_preview"]["id"])
