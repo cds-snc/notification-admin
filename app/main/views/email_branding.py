@@ -224,11 +224,13 @@ def edit_branding_settings(service_id):
 def review_branding_pool(service_id):
     organisation_id = current_service.organisation_id
     logos = email_branding_client.get_all_email_branding(organisation_id=organisation_id)
-    custom_logos = [logo for logo in logos if logo["brand_type"] in ["custom_logo", "custom_logo_with_background_colour"]]
+    selectable_logos = [
+        logo for logo in logos if logo["brand_type"] in ["fip", "custom_logo", "custom_logo_with_background_colour"]
+    ]
 
     form = BrandingPoolForm()
     form.pool_branding.choices = [
-        (logo["id"], logo["name"] + "||" + "{}/{}".format(get_logo_url(), logo["logo"])) for logo in custom_logos
+        (logo["id"], logo["name"] + "||" + "{}/{}".format(get_logo_url(), logo["logo"])) for logo in selectable_logos
     ]
 
     if form.validate_on_submit():
@@ -237,7 +239,7 @@ def review_branding_pool(service_id):
         return redirect(url_for("main.preview_branding", service_id=service_id))
 
     # TODO: change logos to numberOfLogos
-    return render_template("views/email-branding/branding-pool.html", logos=custom_logos, url=get_logo_url(), form=form)
+    return render_template("views/email-branding/branding-pool.html", logos=selectable_logos, url=get_logo_url(), form=form)
 
 
 @main.route("/services/<service_id>/branding-request", methods=["GET", "POST"])
@@ -301,6 +303,7 @@ def get_logo_url():
 
 
 def get_preview_template(email_branding=None):
+    branding_type = None
     if email_branding:
         branding_type = email_branding["brand_type"]
         colour = email_branding["colour"]
@@ -364,8 +367,10 @@ def get_preview_template(email_branding=None):
     html_template = str(
         HTMLEmailTemplate(
             template,
+            branding_type=branding_type,
             fip_banner_english=fip_banner_english,
             fip_banner_french=fip_banner_french,
+            fip_logo_height=54,
             brand_text=brand_text,
             brand_colour=brand_colour,
             brand_logo=brand_logo,

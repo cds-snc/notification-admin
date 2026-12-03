@@ -30,13 +30,11 @@
           <div class="md:w-1/2">
             <div class="form-group">
               <label class="form-label" for="fip-text-en">{{ _('English text') }}</label>
-              <textarea id="fip-text-en" class="form-control w-full input" rows="3">Government
-of Canada</textarea>
+              <textarea id="fip-text-en" class="form-control w-full input" rows="3"></textarea>
             </div>
             <div class="form-group">
               <label class="form-label" for="fip-text-fr">{{ _('French text') }}</label>
-              <textarea id="fip-text-fr" class="form-control w-full input" rows="3">Gouvernement
-du Canada</textarea>
+              <textarea id="fip-text-fr" class="form-control w-full input" rows="3"></textarea>
             </div>
             <div class="form-group">
               <label class="form-label" for="fip-symbol">{{ _('Symbol') }}</label>
@@ -58,8 +56,10 @@ du Canada</textarea>
             <p class="form-label">{{ _('Preview') }}</p>
             <fip-signature
               id="fip-signature"
-              text-en="Government of Canada"
-              text-fr="Gouvernement du Canada"
+              text-en="Government
+              of Canada"
+              text-fr="Gouvernement
+              du Canada"
               symbol="flag"
               lang-order="en"
               role="img"

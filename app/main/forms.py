@@ -1312,6 +1312,7 @@ class ServiceUpdateEmailBranding(StripWhitespaceForm):
     brand_type = RadioField(
         _l("Brand type"),
         choices=[
+            ("fip", _l("Federal Identity Program")),
             ("both_english", _l("English Government of Canada signature and custom logo")),
             ("both_french", _l("French Government of Canada signature and custom logo")),
             ("custom_logo", _l("Custom Logo")),

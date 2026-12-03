@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const maxLogoWidth = 600;
+  const maxLogoWidth = 1800;
   const maxLogoHeight = 108;
   const logoScale = 1;
 
