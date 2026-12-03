@@ -23,40 +23,6 @@ https://github.com/alphagov/notifications-admin
 - We currently do not receive a response if text messages were delivered or not
 
 
-## Template email branding rollout
-
-`FF_TEMPLATE_EMAIL_BRANDING` defaults to `False`. When enabled, service settings
-show a Header setting linking to a separate Header choices page. Existing branding,
-preview, and pool-review screens remain available unchanged. There is no service-level
-Footer setting or header-omission policy control in Phase 1. The content editor is
-unchanged. An **Edit header and footer** link below an email template's preview
-opens a separate page for selecting its header and footer independently,
-and previews use the selections saved on the template (including historical versions).
-When a notification response omits branding selections, its preview loads them from
-the template version used to send that notification.
-New templates snapshot the service default header and use the Canada wordmark footer.
-Copies, including cross-service copies, start with the destination service defaults.
-Changing a service default does not update existing templates.
-
-Each header choice links to the existing branding preview screen. In this flow,
-the preview includes the wordmark footer and offers a Make default action; opening
-a preview alone does not save a selection or change the legacy branding-review flow.
-
-Deploy the API branding changes before enabling this flag. The API handles dual-writing
-legacy service-branding changes and applies template creation defaults even while the
-Admin flag is disabled. The new Header page submits the new service-default fields;
-the API keeps the legacy fields synchronized during rollout. Template changes use the
-existing versioned update endpoint.
-
-Backfill services, templates, and template history in the API, then clear the API
-template caches and the Admin service/template caches before switching reads.
-Enable the API delivery flag before enabling the Admin flag so editor selections
-affect sent emails as well as previews. Compare representative GOC, custom, and legacy
-renders before enabling this in production. Null template selections and a disabled
-Admin flag retain the legacy preview path. Disable the Admin flag to roll back the UI
-and previews; coordinate the API flag separately to roll back delivery rendering.
-
-
 ## First-time setup
 
 [Brew is a package manager](https://brew.sh/) for OSX. The following command installs brew:
