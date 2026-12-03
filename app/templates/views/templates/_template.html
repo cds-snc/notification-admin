@@ -44,6 +44,6 @@
   {% endif %}
 </div>
 
-<div class="w-full template-container mt-10">
+<div class="w-full template-container mt-10{% if branding_actions|default(false) %} [&_.email-message]:mb-0{% endif %}">
   {{ template|string|translate_preview_template }}
 </div>

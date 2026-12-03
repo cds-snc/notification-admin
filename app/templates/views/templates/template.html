@@ -45,15 +45,21 @@
     {{ page_header(template._template.name) }}
   </div>
 
+  {% set branding_actions = config['FF_TEMPLATE_EMAIL_BRANDING'] and template.template_type == 'email' and current_user.has_permissions('manage_templates') and not template._template.archived %}
   {% include 'views/templates/_template.html' %}
 
-  <div class="flex mb-16 -mt-8{% if template.template_type != 'email' %} flex-col{% endif %}">
-    <div class="{% if template.template_type == 'email' %}w-1/2{% else %}mb-6{% endif %}">
+  <div class="flex mb-16{% if not branding_actions %} -mt-8{% endif %}{% if template.template_type != 'email' %} flex-col{% endif %}">
+    <div class="{% if branding_actions %}w-full{% elif template.template_type == 'email' %}w-1/2{% else %}mb-6{% endif %}">
       {% if current_user.has_permissions('manage_templates') and not template._template.archived %}
-        <p class="flex items-center gap-2 pb-2 {% if template.template_type == 'sms' %}max-w-[464px]{% endif %} mb-4">
+        <p class="flex items-center gap-2 pb-2 {% if branding_actions %}bg-[#D0D9E2] w-full max-w-none mt-0 px-4 pt-2{% endif %} {% if template.template_type == 'sms' %}max-w-[464px]{% endif %} mb-4">
           <a href="{{ url_for(".edit_service_template", service_id=current_service.id, template_id=template.id) }}" data-testid="edit-template">
             <i aria-hidden="true" class="fa-solid fa-pen-to-square pr-4"></i>{{ _('Edit this template') }}
           </a>
+          {% if config['FF_TEMPLATE_EMAIL_BRANDING'] and template.template_type == 'email' and user_has_template_permission %}
+            <a href="{{ url_for('.edit_template_branding', service_id=current_service.id, template_id=template.id) }}" data-testid="edit-template-branding" class="ml-8">
+              {{ _('Edit header and footer') }}
+            </a>
+          {% endif %}
         </p>
       {% endif %}
       {% if template._template.updated_at %}
