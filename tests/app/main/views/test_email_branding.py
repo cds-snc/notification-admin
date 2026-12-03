@@ -72,6 +72,10 @@ def test_create_email_branding_does_not_show_any_branding_info(
     assert page.select_one("#name").attrs.get("value") == ""
     assert page.select_one("#text").attrs.get("value") == ""
     assert page.select_one("#colour").attrs.get("value") == ""
+    assert page.select_one("#fip-signature") is not None
+    assert page.select_one("#fip-generate-logo") is not None
+    assert page.select_one('[data-module="file-upload"] input[type="file"]') is not None
+    assert sum("fip-generator-element.min.js" in script.get("src", "") for script in page.select("script")) == 1
 
 
 def test_create_new_email_branding_without_logo(
@@ -568,6 +572,14 @@ class TestBranding:
                     "text": None,
                     "brand_type": "custom_logo",
                 },
+                {
+                    "id": "8e886740-3212-4998-b066-a3ecb6d31889",
+                    "colour": None,
+                    "logo": "fip-logo.png",
+                    "name": "Federal brand",
+                    "text": None,
+                    "brand_type": "fip",
+                },
             ],
         )
         service_one["permissions"] = ["manage_service"]
@@ -579,7 +591,8 @@ class TestBranding:
         assert response.status_code == 200
         page = BeautifulSoup(response.data.decode("utf-8"), "html.parser")
 
-        assert len(page.select("input[type=radio]")) == 2
+        assert len(page.select("input[type=radio]")) == 3
+        assert "Federal brand" in page.text
 
     def test_review_branding_pool_forces_selection(self, mocker, service_one, platform_admin_client):
         mocker.patch(
@@ -633,6 +646,24 @@ class TestBranding:
             html_template = get_preview_template(email_branding)
             assert "There’s a custom logo at the top left and no logo at the bottom." in html_template
             assert "The canada wordmark is displayed at the bottom right" not in html_template
+
+    def test_get_preview_template_passes_fip_branding_options(self, mocker, app_):
+        email_branding = {
+            "brand_type": "fip",
+            "colour": None,
+            "text": None,
+            "logo": "example.png",
+            "name": "Example Brand",
+            "alt_text_en": "alt_text_en",
+            "alt_text_fr": "alt_text_fr",
+        }
+        mock_html_template = mocker.patch("app.main.views.email_branding.HTMLEmailTemplate", return_value="rendered")
+
+        with app_.test_request_context():
+            get_preview_template(email_branding)
+
+        assert mock_html_template.call_args.kwargs["branding_type"] == "fip"
+        assert mock_html_template.call_args.kwargs["fip_logo_height"] == 54
 
     def test_get_preview_template_with_default_branding_is_french(self, mocker, app_):
         class MockService:
