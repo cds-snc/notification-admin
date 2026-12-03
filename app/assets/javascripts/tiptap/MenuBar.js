@@ -28,6 +28,7 @@ import { useEditorContext } from "./EditorContext";
 import CustomContentInfoPane from "./InfoPane/CustomContent";
 import MultipleLanguagesInfoPane from "./InfoPane/MultipleLanguages";
 import EmailLinksInfoPane from "./InfoPane/EmailLinks";
+import DataRatesNoteInfoPane from "./InfoPane/DataRatesNote";
 
 /**
  * AccessibleToolbar component that wraps any toolbar content with proper ARIA accessibility.
@@ -262,8 +263,6 @@ const ToolbarButton = ({
   );
 };
 
-const infoPaneTargets = ["custom-content", "multiple-languages", "email-links"];
-
 const MenuBar = ({
   editor,
   openLinkModal,
@@ -284,7 +283,7 @@ const MenuBar = ({
   const [infoPaneTarget, setInfoPaneTarget] = useState("custom-content");
 
   const updateInfoPaneTarget = (target) => {
-    if (!infoPaneTargets.includes(target)) return;
+    if (!infoPaneSections.some(({ id }) => id === target)) return;
     setInfoPaneTarget(target);
   };
 
@@ -303,18 +302,27 @@ const MenuBar = ({
       id: "custom-content",
       tabLabel: t.infoPane1.label,
       Component: CustomContentInfoPane,
+      templateTypes: ["email", "sms"],
     },
     {
       id: "multiple-languages",
       tabLabel: t.infoPane2.label,
       Component: MultipleLanguagesInfoPane,
+      templateTypes: ["email"],
     },
     {
       id: "email-links",
       tabLabel: t.infoPane3.label,
       Component: EmailLinksInfoPane,
+      templateTypes: ["email"],
     },
-  ];
+    {
+      id: "data-rates-note",
+      tabLabel: t.infoPane4.label,
+      Component: DataRatesNoteInfoPane,
+      templateTypes: ["sms"],
+    },
+  ].filter(({ templateTypes }) => templateTypes.includes(templateType));
 
   // Helper to run an editor action and announce the resulting state change.
   // We perform the action (which usually pulls focus to the editor) immediately,
@@ -872,8 +880,7 @@ const MenuBar = ({
         aria-hidden={isInfoOpen ? undefined : true}
         inert={isInfoOpen ? undefined : ""}
       >
-        {/* SMS only supports variables/conditionals, so there's nothing to switch between */}
-        {!isSms && (
+        {infoPaneSections.length > 1 && (
           <nav aria-label={t.infoTabsLabel}>
             <ul>
               {infoPaneSections.map(({ id, tabLabel }) => (
@@ -891,13 +898,9 @@ const MenuBar = ({
           </nav>
         )}
 
-        {isSms ? (
-          <CustomContentInfoPane t={t} isActive={isInfoOpen} />
-        ) : (
-          infoPaneSections.map(({ id, Component }) => (
-            <Component key={id} t={t} isActive={infoPaneTarget === id} />
-          ))
-        )}
+        {infoPaneSections.map(({ id, Component }) => (
+          <Component key={id} t={t} isActive={infoPaneTarget === id} />
+        ))}
       </div>
     </>
   );

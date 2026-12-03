@@ -26,6 +26,9 @@
                 </span>
             {% endif %}
             <div id="tiptap-editor-{{ editorId }}"></div>
+            {% if caller %}
+                {{ caller() }}
+            {% endif %}
             <script nonce="{{ request_nonce }}">
                 // Allow multiple editors on the same page
                 // Only load tiptap once

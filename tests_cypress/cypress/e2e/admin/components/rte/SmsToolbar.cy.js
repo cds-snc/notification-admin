@@ -47,10 +47,23 @@ describe("SMS toolbar restrictions", () => {
     );
   });
 
-  it("info pane shows only custom content, with no tab navigation", () => {
+  it("info pane shows custom content and data rates note tabs only", () => {
     RichTextEditor.Components.InfoButton().click();
-    RichTextEditor.Components.InfoPaneTabs().should("not.exist");
-    RichTextEditor.Components.InfoPaneSection("custom-content").should("exist");
+    RichTextEditor.Components.InfoPaneTabs().should("have.length", 2);
+    RichTextEditor.Components.InfoPaneSection("custom-content").should(
+      "be.visible",
+    );
+    RichTextEditor.Components.InfoPaneSection("email-links").should(
+      "not.exist",
+    );
+
+    RichTextEditor.Components.InfoPaneTab("data-rates-note").click();
+    RichTextEditor.Components.InfoPaneSection("data-rates-note").should(
+      "be.visible",
+    );
+    RichTextEditor.Components.InfoPaneSection("custom-content").should(
+      "not.be.visible",
+    );
   });
 });
 
