@@ -124,6 +124,34 @@ describe("Initial render on page load", () => {
 
 // ── Character count and limit validation ─────────────────────────────────────
 
+describe("Data rates notice", () => {
+  test("counts the selected notice and updates when the selection changes", () => {
+    buildDOM({ initialContent: "a".repeat(140) });
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<select id="data_rates_notice">
+        <option value="en" data-notice-text="Data rates apply." selected>Data rates apply.</option>
+        <option value="none" data-notice-text="">None</option>
+      </select>`
+    );
+    require("../../app/assets/javascripts/smsCharacterInfo.js");
+    const fragmentCountText = document.getElementById("sms-fragment-count-text");
+
+    // 140 + "\n\n" + 17 = 159 units, still one part
+    expect(fragmentCountText.textContent).toBe("Total: 1 text message part.");
+
+    const textarea = document.getElementById("template_content");
+    typeIntoTextarea(textarea, "a".repeat(145));
+    expect(fragmentCountText.textContent).toBe("Total: 2 text message parts.");
+
+    const select = document.getElementById("data_rates_notice");
+    select.value = "none";
+    helpers.triggerEvent(select, "change");
+    jest.advanceTimersByTime(150);
+    expect(fragmentCountText.textContent).toBe("Total: 1 text message part.");
+  });
+});
+
 describe("Character count and limit validation", () => {
   let textarea;
   let characterCountText;

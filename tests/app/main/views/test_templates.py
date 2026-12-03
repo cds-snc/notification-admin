@@ -3101,6 +3101,7 @@ def test_should_create_sms_template_without_downgrading_unicode_characters(
         _data={
             "name": "new name",
             "template_content": msg,
+            "data_rates_notice": "none",
             "template_type": "sms",
             "service": SERVICE_ONE_ID,
             "process_type": None,
@@ -3120,6 +3121,78 @@ def test_should_create_sms_template_without_downgrading_unicode_characters(
         ANY,  # template_category_id
         use_custom_unsubscribe_url=None,
     )
+
+
+@pytest.mark.parametrize(
+    "posted_notice, expected_content",
+    [
+        (None, "Hello\n\nData rates apply. Frais de données s'appliquent."),
+        ("en", "Hello\n\nData rates apply."),
+        ("fr", "Hello\n\nFrais de données s'appliquent."),
+        ("none", "Hello"),
+    ],
+)
+def test_create_sms_template_appends_data_rates_notice(
+    client_request, mock_create_service_template, mock_get_template_categories, posted_notice, expected_content
+):
+    data = {
+        "name": "new name",
+        "template_content": "Hello",
+        "template_category_id": TESTING_TEMPLATE_CATEGORY,
+    }
+    if posted_notice:
+        data["data_rates_notice"] = posted_notice
+
+    client_request.post(".add_service_template", service_id=SERVICE_ONE_ID, template_type="sms", _data=data, _expected_status=302)
+
+    assert mock_create_service_template.call_args[0][2] == expected_content
+
+
+def test_create_sms_template_requires_data_rates_notice_with_full_url(
+    client_request, mock_create_service_template, mock_get_template_categories
+):
+    page = client_request.post(
+        ".add_service_template",
+        service_id=SERVICE_ONE_ID,
+        template_type="sms",
+        _data={
+            "name": "new name",
+            "template_content": "Go to https://canada.ca",
+            "data_rates_notice": "none",
+            "template_category_id": TESTING_TEMPLATE_CATEGORY,
+        },
+        _expected_status=200,
+    )
+
+    assert "Add a data rates note when your message contains a link" in page.select_one("#data_rates_notice-error").text
+    mock_create_service_template.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "content, expected_editor_content, expected_notice",
+    [
+        ("Hello\n\nData rates apply.", "Hello", "en"),
+        ("Hello\n\nData rates apply. Frais de données s'appliquent.", "Hello", "both"),
+        ("Hello ((name))", "Hello ((name))", "none"),
+        ("Go to https://canada.ca", "Go to https://canada.ca", "both"),
+    ],
+)
+def test_edit_sms_template_splits_data_rates_notice_from_content(
+    client_request,
+    mock_get_service_template,
+    fake_uuid,
+    content,
+    expected_editor_content,
+    expected_notice,
+):
+    mock_get_service_template.side_effect = lambda *args, **kwargs: {
+        "data": template_json(SERVICE_ONE_ID, fake_uuid, "Two week reminder", "sms", content, process_type=None)
+    }
+
+    page = client_request.get(".edit_service_template", service_id=SERVICE_ONE_ID, template_id=fake_uuid)
+
+    assert page.select_one("input#template_content")["value"] == expected_editor_content
+    assert page.select_one("#data_rates_notice option[selected]")["value"] == expected_notice
 
 
 def test_should_show_message_before_redacting_template(

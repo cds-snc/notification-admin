@@ -1,3 +1,4 @@
+import re
 import weakref
 from datetime import datetime, timedelta
 from itertools import chain
@@ -885,11 +886,77 @@ class BaseTemplateFormWithCategory(BaseTemplateForm):
     )
 
 
+DATA_RATES_NOTICE_NONE = "none"
+DATA_RATES_NOTICE_DEFAULT = "both"
+DATA_RATES_NOTICES = {
+    "both": "Data rates apply. Frais de données s'appliquent.",
+    "en": "Data rates apply.",
+    "fr": "Frais de données s'appliquent.",
+}
+DATA_RATES_NOTICE_SEPARATOR = "\n\n"
+FULL_URL_REGEX = re.compile(r"https?://\S", re.IGNORECASE)
+
+
+def contains_full_url(content):
+    return bool(FULL_URL_REGEX.search(content or ""))
+
+
+def split_data_rates_notice(content):
+    """Return (body, notice_key) where notice_key is None if content does not end with a data rates notice."""
+    stripped = (content or "").rstrip()
+    # Check longest notices first so the bilingual notice is not mistaken for the French one
+    for key, notice in sorted(DATA_RATES_NOTICES.items(), key=lambda item: len(item[1]), reverse=True):
+        if stripped.endswith(notice):
+            return stripped[: -len(notice)].rstrip(), key
+    return content or "", None
+
+
+def add_data_rates_notice(body, notice_key):
+    notice = DATA_RATES_NOTICES.get(notice_key)
+    if not notice:
+        return body
+    return f"{body.rstrip()}{DATA_RATES_NOTICE_SEPARATOR}{notice}"
+
+
 class SMSTemplateFormWithCategory(BaseTemplateFormWithCategory):
+    DATA_RATES_NOTICES = DATA_RATES_NOTICES
+    DATA_RATES_NOTICE_NONE = DATA_RATES_NOTICE_NONE
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # The notice is stored at the end of the template content. When the select was not submitted
+        # (initial page load, or a re-post of the full content), split it out of the content.
+        if not self.data_rates_notice.raw_data:
+            body, notice_key = split_data_rates_notice(self.template_content.data)
+            self.template_content.data = body
+            if notice_key:
+                self.data_rates_notice.data = notice_key
+            elif kwargs.get("id") and not contains_full_url(body):
+                # Keep existing templates without a notice unchanged
+                self.data_rates_notice.data = DATA_RATES_NOTICE_NONE
+            else:
+                self.data_rates_notice.data = DATA_RATES_NOTICE_DEFAULT
+
     def validate_template_content(self, field):
         if field.data and current_app.config.get("API_KEY_PREFIX", "") in field.data:
             raise ValidationError(_l("You cannot store API keys in a template."))
         OnlySMSCharacters()(None, field)
+
+    def validate_data_rates_notice(self, field):
+        if field.data == DATA_RATES_NOTICE_NONE and contains_full_url(self.template_content.data):
+            raise ValidationError(_l("Add a data rates note when your message contains a link"))
+
+    def validate(self, extra_validators=None):
+        if not super().validate(extra_validators):
+            return False
+        # Merge the notice into the content so it is saved and previewed as part of the message
+        body = split_data_rates_notice(self.template_content.data)[0]
+        self.template_content.data = add_data_rates_notice(body, self.data_rates_notice.data)
+        return True
+
+    @property
+    def editor_content(self):
+        return split_data_rates_notice(self.template_content.data)[0]
 
     template_content = TextAreaField(
         _l("Text message"),
@@ -897,6 +964,15 @@ class SMSTemplateFormWithCategory(BaseTemplateFormWithCategory):
             DataRequired(message=_l("This cannot be empty")),
             NoCommasInPlaceHolders(),
         ],
+    )
+
+    data_rates_notice = SelectField(
+        _l("Data rates note"),
+        choices=[
+            *[(key, notice) for key, notice in DATA_RATES_NOTICES.items()],
+            (DATA_RATES_NOTICE_NONE, _l("No data rates note")),
+        ],
+        default=DATA_RATES_NOTICE_DEFAULT,
     )
 
 
