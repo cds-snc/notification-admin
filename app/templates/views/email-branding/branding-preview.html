@@ -6,24 +6,27 @@
 {% from "components/form.html" import form_wrapper %}
 
 {% block service_page_title %}
-  {{ _('Update logo') }}
+  {{ _('Logo preview') if header_preview else _('Update logo') }}
 {% endblock %}
 
 {% block maincolumn_content %}
   <div class="branding">
     {{ page_header(
       _('Logo preview'),
-      back_link='#'
+      back_link=url_for('main.service_header_settings', service_id=current_service.id) if header_preview else '#'
     ) }}
 
     <div class="py-0 px-0 box-border">
       <p>{{ _('This preview shows how your logo will appear to recipients') }}</p>
       {% include 'views/email-branding/_preview.html' %}
     </div>
-    {% call form_wrapper() %}
+    {% call form_wrapper(action=url_for('main.preview_branding', service_id=current_service.id, header=form.header.data) if header_preview else None) %}
+    {% if header_preview %}
+      <input type="hidden" name="header" value="{{ form.header.data }}" />
+    {% endif %}
     <div class="mt-10">
       {{ page_footer(
-        button_text=_('Save'),
+        button_text=_('Make default') if header_preview else _('Save'),
         button_name='operation',
       ) }}
     </div>
