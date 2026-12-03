@@ -4,6 +4,31 @@
     @apply relative;
   }
 
+  .template-branding-choices .form-group .form-label {
+    font-size: 1.375rem;
+  }
+
+  .template-branding-preview {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .template-branding-preview .template-container:not([hidden]) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  .template-branding-preview .email-message {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  .template-branding-preview .email-message-body {
+    flex: 1;
+  }
+
   .edit-template-link {
     z-index: 10000;
     @apply text-smaller leading-tight font-normal absolute text-white py-4 px-gutterHalf bg-blue;
