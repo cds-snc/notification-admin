@@ -107,6 +107,7 @@ class Config(object):
     # FEATURE FLAGS
     FF_CARETAKER = env.bool("FF_CARETAKER", False)
     FF_REPORT_API = env.bool("FF_REPORT_API", False)
+    FF_TEMPLATE_EMAIL_BRANDING = env.bool("FF_TEMPLATE_EMAIL_BRANDING", False)
 
     # OTEL Configuration
     ENABLE_CLIENT_SIDE_OTEL = env.bool("ENABLE_CLIENT_SIDE_OTEL", False)
@@ -256,6 +257,7 @@ class Test(Development):
     NO_BRANDING_ID = "0af93cf1-2c49-485f-878f-f3e662e651ef"
     GC_ORGANISATIONS_BUCKET_NAME = None
     VITE_HMR_ENABLED = False
+    FF_TEMPLATE_EMAIL_BRANDING = False
 
 
 class ProductionFF(Config):
