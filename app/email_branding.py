@@ -19,8 +19,10 @@ def header_choices_and_brandings(service, current_branding_id=None):
     return choices, logos
 
 
-def header_choices(service, current_branding_id=None):
+def header_choices(service, current_branding_id=None, allow_none=False):
     choices, _ = header_choices_and_brandings(service, current_branding_id)
+    if allow_none:
+        choices.append(("none", _("No header")))
     return choices
 
 
@@ -47,6 +49,19 @@ def header_preview_choices(choices, asset_domain, brandings):
             {"value": value, "label": label, "image_url": image_url, "image_alt": image_alt, "brand_text": brand_text}
         )
     return previews
+
+
+def legacy_template_branding(service):
+    branding = service.email_branding
+    return {
+        "header_type": "custom" if branding else ("gc_fr" if service.default_branding_is_french else "gc_en"),
+        "header_email_branding_id": service.email_branding_id,
+        "footer_type": "wordmark"
+        if branding is None
+        or branding["brand_type"] in ("fip_english", "fip_french", "both_english", "both_french")
+        or branding["name"] == "canada.ca-fr"
+        else "none",
+    }
 
 
 def branding_options(branding):
