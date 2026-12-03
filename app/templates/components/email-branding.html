@@ -1,7 +1,7 @@
 {% from "components/notice.html" import notice %}
 
 {% macro header_preview(choice) %}
-  <div class="border border-gray-300 p-4 flex items-center gap-4">
+  <div class="border border-gray-300 p-4 flex items-center gap-4 cursor-pointer outline outline-2 outline-offset-0 outline-transparent transition-all duration-150 hover:border-transparent hover:outline-yellow">
     {% if choice.image_url %}
       <img src="{{ choice.image_url }}" alt="{{ choice.image_alt }}"
            class="max-w-full {{ 'h-[27px] w-auto' if choice.brand_text else 'max-h-24' }}" />
