@@ -76,6 +76,10 @@ def build_message(prefix: str, attempt: int, total: int, sent_at: datetime) -> s
     return f"{prefix}\n\nWAF QA test from GC Notify staging. Submission {attempt}/{total}. Generated at {timestamp}."
 
 
+def timestamps_in_minute(minute: str, *timestamps: datetime) -> bool:
+    return bool(timestamps) and all(timestamp.strftime("%Y-%m-%d %H:%M") == minute for timestamp in timestamps)
+
+
 def _assert_staging_url(url: str) -> None:
     parsed_url = urlsplit(url)
     if parsed_url.scheme != "https" or parsed_url.hostname != STAGING_HOST:
@@ -113,30 +117,32 @@ def _run_attempt(page, attempt: int, total: int, prefix: str):
     _assert_staging_url(page.url)
 
     if identity_response.status in (403, 429):
-        return "blocked at identity step", identity_response.status, None
+        return "blocked at identity step", identity_response.status, None, None
     if identity_response.status >= 400:
         raise RuntimeError(f"Identity form failed with HTTP {identity_response.status}.")
     if urlsplit(page.url).path != "/en/contact/message":
         raise RuntimeError("The identity form did not advance to the message step.")
 
-    sent_at = datetime.now().astimezone()
-    page.locator("#message").fill(build_message(prefix, attempt, total, sent_at))
+    generated_at = datetime.now().astimezone()
+    page.locator("#message").fill(build_message(prefix, attempt, total, generated_at))
 
+    submission_started_at = datetime.now().astimezone()
     with page.expect_response(
         lambda response: response.request.method == "POST" and urlsplit(response.url).path == "/en/contact/message",
         timeout=15_000,
     ) as message_response_info:
         page.get_by_role("button", name="Send", exact=True).click()
     message_response = message_response_info.value
+    response_received_at = datetime.now().astimezone()
     _assert_staging_url(page.url)
 
     if message_response.status in (403, 429):
-        return "blocked", message_response.status, sent_at
+        return "blocked", message_response.status, submission_started_at, response_received_at
     if message_response.status >= 400:
         raise RuntimeError(f"Message submission failed with HTTP {message_response.status}.")
     if page.get_by_role("heading", name="Thank you for contacting us", exact=True).count() != 1:
-        return "unrecognized", message_response.status, sent_at
-    return "accepted", message_response.status, sent_at
+        return "unrecognized", message_response.status, submission_started_at, response_received_at
+    return "accepted", message_response.status, submission_started_at, response_received_at
 
 
 def run_test(count: int, prefix: str, headed: bool) -> int:
@@ -164,12 +170,14 @@ def run_test(count: int, prefix: str, headed: bool) -> int:
                         print("Stopped: the wall-clock minute changed; the threshold test is inconclusive.")
                         break
                     try:
-                        outcome, status, sent_at = _run_attempt(page, attempt, count, prefix)
+                        outcome, status, submission_started_at, response_received_at = _run_attempt(page, attempt, count, prefix)
                     except PlaywrightError as error:
                         print(f"Stopped at attempt {attempt}: browser interaction failed: {error}")
                         break
 
-                    timestamp = sent_at.strftime("%Y-%m-%d %H:%M:%S %Z (%z)") if sent_at else "not submitted"
+                    timestamp = (
+                        submission_started_at.strftime("%Y-%m-%d %H:%M:%S %Z (%z)") if submission_started_at else "not submitted"
+                    )
                     print(f"Attempt {attempt}/{count}: {outcome}, HTTP {status}, {timestamp}")
                     if outcome == "blocked at identity step":
                         print("Stopped: the identity POST was blocked; no ticket submission was tested.")
@@ -179,11 +187,11 @@ def run_test(count: int, prefix: str, headed: bool) -> int:
                         break
 
                     attempts.append(outcome)
-                    if sent_at:
-                        minute = sent_at.strftime("%Y-%m-%d %H:%M")
+                    if submission_started_at and response_received_at:
+                        minute = submission_started_at.strftime("%Y-%m-%d %H:%M")
                         if first_minute is None:
                             first_minute = minute
-                        elif minute != first_minute:
+                        if not timestamps_in_minute(first_minute, submission_started_at, response_received_at):
                             same_minute = False
                             print("Stopped: the wall-clock minute changed; the threshold test is inconclusive.")
                             break
