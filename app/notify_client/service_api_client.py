@@ -108,6 +108,8 @@ class ServiceAPIClient(NotifyAdminAPIClient):
             "letter_branding",
             "email_branding",
             "default_branding_is_french",
+            "default_header_type",
+            "default_header_email_branding_id",
             "letter_contact_block",
             "permissions",
             "organisation_type",
@@ -220,6 +222,9 @@ class ServiceAPIClient(NotifyAdminAPIClient):
         template_category_id=None,
         text_direction_rtl=False,
         use_custom_unsubscribe_url=None,
+        header_type=None,
+        header_email_branding_id=None,
+        footer_type=None,
     ):
         """
         Create a service template.
@@ -240,6 +245,10 @@ class ServiceAPIClient(NotifyAdminAPIClient):
             data.update({"parent_folder_id": parent_folder_id})
         if use_custom_unsubscribe_url is not None:
             data.update({"use_custom_unsubscribe_url": use_custom_unsubscribe_url})
+        if header_type is not None:
+            data.update(header_type=header_type, header_email_branding_id=header_email_branding_id)
+        if footer_type is not None:
+            data["footer_type"] = footer_type
         data = _attach_current_user(data)
         endpoint = "/service/{0}/template".format(service_id)
         return self.post(endpoint, data)
@@ -259,6 +268,9 @@ class ServiceAPIClient(NotifyAdminAPIClient):
         template_category_id=None,
         text_direction_rtl=False,
         use_custom_unsubscribe_url=None,
+        header_type=None,
+        header_email_branding_id=None,
+        footer_type=None,
     ):
         """
         Update a service template.
@@ -278,10 +290,29 @@ class ServiceAPIClient(NotifyAdminAPIClient):
             data.update({"subject": subject})
         if use_custom_unsubscribe_url is not None:
             data.update({"use_custom_unsubscribe_url": use_custom_unsubscribe_url})
+        if header_type is not None:
+            data.update(header_type=header_type, header_email_branding_id=header_email_branding_id)
+        if footer_type is not None:
+            data["footer_type"] = footer_type
 
         data = _attach_current_user(data)
         endpoint = "/service/{0}/template/{1}".format(service_id, id_)
         return self.post(endpoint, data)
+
+    @cache.delete("service-{service_id}-templates")
+    @cache.delete("template-{template_id}-version-None")
+    @cache.delete("template-{template_id}-versions")
+    def update_service_template_branding(self, service_id, template_id, *, header_type, header_email_branding_id, footer_type):
+        return self.post(
+            f"/service/{service_id}/template/{template_id}",
+            _attach_current_user(
+                {
+                    "header_type": header_type,
+                    "header_email_branding_id": header_email_branding_id,
+                    "footer_type": footer_type,
+                }
+            ),
+        )
 
     @cache.delete("service-{service_id}-templates")
     @cache.delete("template-{id_}-version-None")
