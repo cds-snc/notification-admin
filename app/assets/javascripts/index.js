@@ -6,3 +6,7 @@ initTelemetry();
 import FontAwesomeIconLoader from "./fontawesome";
 
 FontAwesomeIconLoader();
+
+import defineGcdsComponents from "./gcds.js";
+
+defineGcdsComponents();

@@ -9,7 +9,7 @@ let Actions = {
         Components.CreateYourFirstService().click();
     },
     ExpandDetailsJoinService: () => {
-        Components.DetailsJoinService().click();
+        Components.DetailsJoinService().shadow().find('button').click();
     },
 }
 

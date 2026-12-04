@@ -24,9 +24,8 @@
     {% else %}
         {# Main filter container with data attributes for dynamic filtering #}
         <div class="template-filter" data-row-selector="{{ row_selector }}">
-            <details data-testid="filter">
-                <summary data-testid="filter-toggle">{{ _("Apply filters") }}</summary>
-                <div>
+            <gcds-details details-title="{{ _('Apply filters') }}" data-testid="filter">
+              <div>
                     <nav class="flex p-0 gap-gutter mt-2" aria-label="{{ _('Filter by template type and category') }}"
                         data-testid="filter-content">
                     {# Filter group for notification types #}
@@ -51,8 +50,8 @@
                         </div>
                     </div>
                 </nav>
-                </div>
-            </details>
+              </div>
+            </gcds-details>
         </div>
     
         <script nonce="{{ request_nonce }}" src="{{ asset_url('javascripts/templateFilters.min.js') }}"></script>
