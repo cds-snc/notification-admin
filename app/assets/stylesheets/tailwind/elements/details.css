@@ -50,6 +50,14 @@
     @apply text-small hidden;
   }
 
+  /* gcds-details has no outer margin; restore the spacing native details had below it */
+  gcds-details {
+    @apply mb-gutterHalf;
+  }
+  gcds-details[open]:not(:last-child) {
+    @apply mb-gutter;
+  }
+
   /* Trim outer margins of gcds-details content so the panel's padding is even above and below */
   gcds-details > div > :first-child {
     @apply mt-0;
