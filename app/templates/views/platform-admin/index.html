@@ -19,7 +19,7 @@
       {% call form_wrapper(method="get") %}
         {{ textbox(form.start_date, width='w-2/3', hint=_("Enter start date in format YYYY-MM-DD")) }}
         {{ textbox(form.end_date, width='w-2/3', hint=_("Enter end date in format YYYY-MM-DD")) }}
-        <button style="margin-bottom:20px" type="submit" class="button">{{ _("Filter") }}</button>
+        <button type="submit" class="button">{{ _("Filter") }}</button>
       {% endcall %}
     </div>
   </gcds-details>

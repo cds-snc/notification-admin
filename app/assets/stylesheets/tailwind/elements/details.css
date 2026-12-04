@@ -66,4 +66,10 @@
   gcds-details > div > :last-child > :last-child {
     @apply mb-0;
   }
+  /* A trailing button has no line-height leading, so it needs extra space to look even with text at the top */
+  gcds-details > div > .button:last-child,
+  gcds-details > div > :last-child > .button:last-child,
+  gcds-details > div > :last-child > :last-child > .button:last-child {
+    @apply mb-3;
+  }
 }
