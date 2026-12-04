@@ -59,7 +59,9 @@ def view_notification(service_id, notification_id):
         and any(field not in notification["template"] for field in TEMPLATE_BRANDING_FIELDS)
     ):
         template_version = current_service.get_template(notification["template"]["id"], notification["template"]["version"])
-        notification["template"].update({field: template_version[field] for field in TEMPLATE_BRANDING_FIELDS})
+        notification["template"].update(
+            {field: template_version[field] for field in TEMPLATE_BRANDING_FIELDS if field not in notification["template"]}
+        )
     notification["template"].update({"reply_to_text": notification["reply_to_text"]})
 
     personalisation = get_all_personalisation_from_notification(notification)
