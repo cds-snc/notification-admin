@@ -29,6 +29,7 @@ import "./preventDuplicateFormSubmissions.js";
 import "./fullscreenTable.js";
 import "./previewPane.js";
 import "./colourPreview.js";
+import "./templateBranding.js";
 import "./templateFolderForm.js";
 import "./collapsibleCheckboxes.js";
 import "./moreMenu.js";

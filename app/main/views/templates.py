@@ -25,6 +25,7 @@ from notifications_utils import (
     SMS_CHAR_COUNT_LIMIT,
     TEMPLATE_NAME_CHAR_COUNT_LIMIT,
 )
+from notifications_utils.email_assets import email_asset_urls
 from notifications_utils.formatters import nl2br
 from notifications_utils.recipients import first_column_headings
 
@@ -36,6 +37,13 @@ from app import (
     template_category_api_client,
     template_folder_api_client,
     template_statistics_client,
+)
+from app.email_branding import (
+    TEMPLATE_BRANDING_FIELDS,
+    header_choices,
+    header_preview_choices,
+    header_selection,
+    legacy_template_branding,
 )
 from app.extensions import redis_client
 from app.main import main
@@ -51,6 +59,7 @@ from app.main.forms import (
     SetTemplateSenderForm,
     SMSTemplateFormWithCategory,
     TemplateAndFoldersSelectionForm,
+    TemplateBrandingForm,
     TemplateCategoryForm,
     TemplateFolderForm,
 )
@@ -70,6 +79,7 @@ from app.utils import (
     email_or_sms_not_enabled,
     filter_attachments,
     get_limit_reset_time_et,
+    get_logo_cdn_domain,
     get_template,
     should_skip_template_page,
     user_has_permissions,
@@ -468,6 +478,7 @@ def preview_template(service_id, template_id=None, sample_template_id=None):
                         template["template_category_id"],
                         template["text_direction_rtl"],
                         use_custom_unsubscribe_url=template.get("use_custom_unsubscribe_url"),
+                        **_template_branding_payload(template),
                     )
                 else:
                     new_template = service_api_client.create_service_template(
@@ -480,6 +491,7 @@ def preview_template(service_id, template_id=None, sample_template_id=None):
                         template["folder"],
                         template["template_category_id"],
                         use_custom_unsubscribe_url=template.get("use_custom_unsubscribe_url"),
+                        **_template_branding_payload(template),
                     )
                     template_id = new_template["data"]["id"]
 
@@ -1067,6 +1079,7 @@ def add_service_template(service_id, template_type, template_folder_id=None):  #
         if form.process_type.data != TC_PRIORITY_VALUE:
             abort_403_if_not_admin_user()
         subject = form.subject.data if hasattr(form, "subject") else None
+        branding = _new_template_branding(template_type)
         if request.form.get("button_pressed") == "preview":
             preview_template_data = {
                 "name": form.name.data,
@@ -1080,6 +1093,7 @@ def add_service_template(service_id, template_type, template_folder_id=None):  #
                 "template_category_id": form.template_category_id.data,
                 "text_direction_rtl": form.text_direction_rtl.data,
                 "from_page": request.form.get("from_page"),
+                **branding,
             }
             set_preview_data(preview_template_data, service_id)
             return redirect(
@@ -1101,6 +1115,7 @@ def add_service_template(service_id, template_type, template_folder_id=None):  #
                 use_custom_unsubscribe_url=form.use_custom_unsubscribe_url.data
                 if hasattr(form, "use_custom_unsubscribe_url")
                 else None,
+                **branding,
             )
             # Send the information in form's template_category_other field to Freshdesk
             if form.template_category_other.data:
@@ -1206,6 +1221,67 @@ def _get_categories_and_prepare_form(template, template_type):
     return form, other_category, template_category_hints
 
 
+def _new_template_branding(template_type):
+    if template_type != "email" or not current_app.config["FF_TEMPLATE_EMAIL_BRANDING"]:
+        return {}
+    return {
+        "header_type": current_service.default_header_type,
+        "header_email_branding_id": current_service.default_header_email_branding_id,
+        "footer_type": "wordmark",
+    }
+
+
+def _template_branding_payload(template):
+    if template["template_type"] != "email" or not current_app.config["FF_TEMPLATE_EMAIL_BRANDING"]:
+        return {}
+    return {key: template[key] for key in TEMPLATE_BRANDING_FIELDS if key in template}
+
+
+@main.route("/services/<service_id>/templates/<template_id>/edit-branding", methods=["GET", "POST"])
+@user_has_permissions("manage_templates")
+def edit_template_branding(service_id, template_id):
+    if not current_app.config["FF_TEMPLATE_EMAIL_BRANDING"]:
+        abort(404)
+    template = current_service.get_template_with_user_permission_or_403(template_id, current_user)
+    if template["template_type"] != "email" or template["archived"]:
+        abort(404)
+    branding = (
+        legacy_template_branding(current_service)
+        if (template.get("header_type") is None or template.get("footer_type") is None)
+        else {}
+    )
+    if template.get("header_type") is not None:
+        branding.update(
+            header_type=template["header_type"],
+            header_email_branding_id=template.get("header_email_branding_id"),
+        )
+    if template.get("footer_type") is not None:
+        branding["footer_type"] = template["footer_type"]
+    form = TemplateBrandingForm(
+        header=str(branding["header_email_branding_id"] or branding["header_type"]),
+        footer_type=branding["footer_type"],
+    )
+    form.header.choices = header_choices(current_service, branding["header_email_branding_id"], allow_none=True)
+    if form.validate_on_submit():
+        service_api_client.update_service_template_branding(
+            service_id,
+            template_id,
+            **header_selection(form.header.data),
+            footer_type=form.footer_type.data,
+        )
+        delete_preview_data(service_id, template_id)
+        flash(_("‘{}’ template saved").format(template["name"]), "default_with_tick")
+        return redirect(url_for(".view_template", service_id=service_id, template_id=template_id))
+    logo_domain = get_logo_cdn_domain()
+    return render_template(
+        "views/templates/edit-template-branding.html",
+        form=form,
+        template_id=template_id,
+        header_previews=header_preview_choices(form.header.choices, logo_domain),
+        footer_logo_url=email_asset_urls(logo_domain)["canada-logo.png"],
+    )
+
+
 @main.route("/services/<service_id>/templates/<template_id>/edit", methods=["GET", "POST"])
 @user_has_permissions("manage_templates")
 def edit_service_template(service_id, template_id):
@@ -1219,6 +1295,7 @@ def edit_service_template(service_id, template_id):
         template["text_direction_rtl"] = new_template_data["text_direction_rtl"]
         if "use_custom_unsubscribe_url" in new_template_data:
             template["use_custom_unsubscribe_url"] = new_template_data["use_custom_unsubscribe_url"]
+        template.update(_template_branding_payload(new_template_data))
 
     template["template_content"] = template["content"]
 
@@ -1244,6 +1321,7 @@ def edit_service_template(service_id, template_id):
             "folder": template["folder"],
             "template_category_id": form.template_category_id.data,
             "text_direction_rtl": form.text_direction_rtl.data,
+            **_template_branding_payload(template),
         }
         set_preview_data(new_template_data, service_id, template_id)
 
@@ -1884,6 +1962,7 @@ def create_from_sample_template(service_id, template_type, template_id, template
                 "text_direction_rtl": form.text_direction_rtl.data,
                 "from_page": "view_sample_template",
                 "sample_template_id": template_id,
+                **_new_template_branding(template_type),
             }
             set_preview_data(preview_template_data, service_id, template_id)
             return redirect(url_for(".preview_template_sample", service_id=service_id, sample_template_id=template_id))
@@ -1900,6 +1979,7 @@ def create_from_sample_template(service_id, template_type, template_id, template
                 use_custom_unsubscribe_url=form.use_custom_unsubscribe_url.data
                 if hasattr(form, "use_custom_unsubscribe_url")
                 else None,
+                **_new_template_branding(template_type),
             )
             # Send the information in form's template_category_other field to Freshdesk
             if form.template_category_other.data:
