@@ -58,6 +58,16 @@
     @apply mb-gutter;
   }
 
+  /* Use Notify's yellow focus outline (as native details summary does) instead of the GCDS blue focus style */
+  gcds-details {
+    --gcds-details-focus-background: transparent;
+    --gcds-details-focus-text: theme("colors.blue.DEFAULT");
+    --gcds-details-focus-box-shadow: none;
+    --gcds-details-focus-border-radius: 0;
+    --gcds-details-focus-outline: 4px solid theme("colors.yellow.DEFAULT");
+    --gcds-details-focus-outline-offset: 0;
+  }
+
   /* Trim outer margins of gcds-details content so the panel's padding is even above and below */
   gcds-details > div > :first-child {
     @apply mt-0;
