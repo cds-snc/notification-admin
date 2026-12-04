@@ -5,8 +5,8 @@ TEMPLATE_BRANDING_FIELDS = ("header_type", "header_email_branding_id", "footer_t
 
 def branding_options(branding):
     return {
-        "fip_banner_english": branding["brand_type"] == "both_english",
-        "fip_banner_french": branding["brand_type"] == "both_french",
+        "fip_banner_english": branding["brand_type"] in ("fip_english", "both_english"),
+        "fip_banner_french": branding["brand_type"] in ("fip_french", "both_french"),
         "logo_with_background_colour": branding["brand_type"] == "custom_logo_with_background_colour",
         "brand_colour": branding["colour"],
         "brand_logo": branding["logo"],
