@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 from urllib.parse import unquote
 
 import pytest
+from app.email_branding import branding_options
 from app.models.service import Service
 from app.utils import (
     Spreadsheet,
@@ -40,6 +41,32 @@ from tests.conftest import (
     set_config,
     template_json,
 )
+
+
+@pytest.mark.parametrize(
+    ("brand_type", "english_banner", "french_banner"),
+    [
+        ("fip_english", True, False),
+        ("both_english", True, False),
+        ("fip_french", False, True),
+        ("both_french", False, True),
+    ],
+)
+def test_branding_options_enable_goc_banner_for_fip_variants(brand_type, english_banner, french_banner):
+    branding = {
+        "brand_type": brand_type,
+        "colour": None,
+        "logo": None,
+        "text": None,
+        "name": None,
+        "alt_text_en": None,
+        "alt_text_fr": None,
+    }
+
+    options = branding_options(branding)
+
+    assert options["fip_banner_english"] is english_banner
+    assert options["fip_banner_french"] is french_banner
 
 
 @pytest.mark.parametrize("header_type", ["gc_en", "gc_fr", "custom", "none"])
