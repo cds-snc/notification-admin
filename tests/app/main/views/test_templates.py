@@ -302,23 +302,24 @@ def test_template_branding_editor_shows_saved_selections(
 
     page = client_request.get(".edit_template_branding", service_id=SERVICE_ONE_ID, template_id=fake_uuid)
 
-    assert page.select_one('input[name="header"][checked]')["value"] == (branding_id or header_type or "gc_en")
+    selected_header = branding_id or header_type or "gc_en"
+    assert page.select_one('select[name="header"] option[selected]')["value"] == selected_header
     assert page.select_one('input[name="footer_type"][checked]')["value"] == "none"
-    shown = [p for p in page.select("[data-preview-header]") if not p.has_attr("hidden")]
-    assert [(p["data-preview-header"], p["data-preview-footer"]) for p in shown] == [
-        (branding_id or header_type or "gc_en", "none")
-    ]
+    shown_header = [p for p in page.select("[data-header-preview]") if not p.has_attr("hidden")]
+    shown_footer = [p for p in page.select("[data-footer-preview]") if not p.has_attr("hidden")]
+    assert [preview["data-header-preview"] for preview in shown_header] == [selected_header]
+    assert [preview["data-footer-preview"] for preview in shown_footer] == ["none"]
     service_header_link = page.select_one(f'a[href="/services/{SERVICE_ONE_ID}/header"]')
-    assert service_header_link.parent["class"] == ["page-footer"]
-    assert service_header_link.find_previous_sibling("button").get_text(strip=True) == "Save"
-    assert "Email subject" in page.text
-    assert "Your message content will appear here." in page.text
+    assert service_header_link.get_text(strip=True) == "Change headers for service"
+    assert page.select_one(".page-footer button").get_text(strip=True) == "Save"
+    assert "Email subject" not in page.text
+    assert "Your message content will appear here." not in page.text
     assert "The Federal Identity Program (FIP)" in page.text
 
 
-@pytest.mark.parametrize("logos, expect_select", [(2, False), (4, True)])
-def test_template_branding_editor_uses_select_for_many_headers(
-    app_, client_request, service_one, mock_get_service_email_template, mocker, logos, expect_select
+@pytest.mark.parametrize("logos", [2, 4])
+def test_template_branding_editor_uses_select_for_headers(
+    app_, client_request, service_one, mock_get_service_email_template, mocker, logos
 ):
     app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
     service_one["organisation"] = "organisation-id"
@@ -331,8 +332,8 @@ def test_template_branding_editor_uses_select_for_many_headers(
         return_value=create_email_branding("1"),
     )
     page = client_request.get(".edit_template_branding", service_id=SERVICE_ONE_ID, template_id=TEMPLATE_ONE_ID)
-    assert bool(page.select('select[name="header"]')) is expect_select
-    assert bool(page.select('input[name="header"]')) is not expect_select
+    assert page.select('select[name="header"]')
+    assert not page.select('input[name="header"]')
 
 
 @pytest.mark.parametrize(
