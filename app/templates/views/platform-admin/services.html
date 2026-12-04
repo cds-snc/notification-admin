@@ -96,8 +96,7 @@ hidden_field_heading, text_field %}
     {{ _(page_title|capitalize) }}
   </h1>
 
-    <details>
-      <summary>{{ _('Apply filters') }}</summary>
+    <gcds-details details-title="{{ _('Apply filters') }}">
       <div>
         {% call form_wrapper(method="get") %}
           {{ textbox(form.start_date, width='w-2/3', hint=_("Enter start date in format YYYY-MM-DD")) }}
@@ -108,7 +107,7 @@ hidden_field_heading, text_field %}
           </div>
         {% endcall %}
       </div>
-    </details>
+    </gcds-details>
 
   {% include "views/platform-admin/_global_stats.html" %}
 

@@ -14,8 +14,7 @@
   <h1 class="heading-large">
     Placeholder <!-- this text gets overwritten by the title of the selected tab -->
   </h1>
-  <details {% if form.errors %}open{% endif %}>
-    <summary>{{ _('Apply filters') }}</summary>
+  <gcds-details details-title="{{ _('Apply filters') }}" {% if form.errors %}open{% endif %}>
     <div>
       {% call form_wrapper(method="get") %}
         {{ textbox(form.start_date, width='w-2/3', hint=_("Enter start date in format YYYY-MM-DD")) }}
@@ -23,7 +22,7 @@
         <button style="margin-bottom:20px" type="submit" class="button">{{ _("Filter") }}</button>
       {% endcall %}
     </div>
-  </details>
+  </gcds-details>
 
   <div class="grid-row contain-floats mb-12 clear-both contain-floats">
     {% for noti_type in global_stats %}

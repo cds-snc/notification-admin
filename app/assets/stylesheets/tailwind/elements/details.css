@@ -50,8 +50,12 @@
     @apply text-small hidden;
   }
 
-  details .details-body {
-    box-shadow: inset 5px 0 0 theme("colors.gray.border");
-    @apply pl-gutter;
+  /* Trim outer margins of gcds-details content so the panel's padding is even above and below */
+  gcds-details > div > :first-child {
+    @apply mt-0;
+  }
+  gcds-details > div > :last-child,
+  gcds-details > div > :last-child > :last-child {
+    @apply mb-0;
   }
 }

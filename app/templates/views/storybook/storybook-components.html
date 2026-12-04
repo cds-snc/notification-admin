@@ -1,6 +1,6 @@
 {% macro macro_prop_table(macro_name, props) %}
-<details class="mb-8">
-  <summary class="no-underline font-mono">{{macro_name}}(...)</summary>
+<gcds-details details-title="{{macro_name}}(...)" class="mb-8">
+  <div>
   <table class="">
     <caption class="sr-only">Properties for {{ macro_name }} macro</caption>
     <thead>
@@ -20,7 +20,8 @@
             {% endfor %}
         </tbody>
     </table>
-</details>
+  </div>
+</gcds-details>
 {% endmacro %}
 
 {% macro component_code_example(example) %}

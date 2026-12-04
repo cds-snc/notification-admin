@@ -281,7 +281,7 @@ def test_user_information_page_shows_change_auth_type_control(
     response = platform_admin_client.get(url_for("main.user_information", user_id=api_user_active["id"]))
     page = BeautifulSoup(response.data.decode("utf-8"), "html.parser")
 
-    assert page.find("summary", string="Change auth type") is not None
+    assert page.find("gcds-details", attrs={"details-title": "Change auth type"}) is not None
 
 
 def test_update_auth_type_sms_updates_and_redirects(platform_admin_client, api_user_active, mocker):
