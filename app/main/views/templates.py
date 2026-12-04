@@ -25,6 +25,7 @@ from notifications_utils import (
     SMS_CHAR_COUNT_LIMIT,
     TEMPLATE_NAME_CHAR_COUNT_LIMIT,
 )
+from notifications_utils.email_assets import email_asset_urls
 from notifications_utils.formatters import nl2br
 from notifications_utils.recipients import first_column_headings
 
@@ -40,6 +41,7 @@ from app import (
 from app.email_branding import (
     TEMPLATE_BRANDING_FIELDS,
     header_choices,
+    header_preview_choices,
     header_selection,
     legacy_template_branding,
 )
@@ -77,6 +79,7 @@ from app.utils import (
     email_or_sms_not_enabled,
     filter_attachments,
     get_limit_reset_time_et,
+    get_logo_cdn_domain,
     get_template,
     should_skip_template_page,
     user_has_permissions,
@@ -1269,29 +1272,13 @@ def edit_template_branding(service_id, template_id):
         delete_preview_data(service_id, template_id)
         flash(_("‘{}’ template saved").format(template["name"]), "default_with_tick")
         return redirect(url_for(".view_template", service_id=service_id, template_id=template_id))
+    logo_domain = get_logo_cdn_domain()
     return render_template(
         "views/templates/edit-template-branding.html",
         form=form,
         template_id=template_id,
-        previews=[
-            {
-                "header": value,
-                "footer": footer_type,
-                "html": get_template(
-                    {
-                        **template,
-                        **header_selection(value),
-                        "footer_type": footer_type,
-                        "subject": _("Email subject"),
-                        "content": _("Your message content will appear here."),
-                    },
-                    current_service,
-                    show_recipient=True,
-                ),
-            }
-            for value, _label in form.header.choices
-            for footer_type in ("wordmark", "none")
-        ],
+        header_previews=header_preview_choices(form.header.choices, logo_domain),
+        footer_logo_url=email_asset_urls(logo_domain)["canada-logo.png"],
     )
 
 

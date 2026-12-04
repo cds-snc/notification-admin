@@ -3,57 +3,66 @@
 {% from "components/form.html" import form_wrapper %}
 {% from "components/page-footer.html" import page_footer %}
 {% from "components/select-input.html" import select_wrapper, select_input %}
-{% from "components/email-branding.html" import fip_notice %}
+{% from "components/email-branding.html" import header_preview, fip_notice %}
 
 {% block service_page_title %}{{ _('Edit header and footer') }}{% endblock %}
 
 {% block maincolumn_content %}
   {{ page_header(_('Edit header and footer'), back_link=url_for('.view_template', service_id=current_service.id, template_id=template_id)) }}
   {% call form_wrapper(form=form, show_validation_summary=True, module='template-branding') %}
-    <div class="overflow-hidden rounded-sm border border-gray-300 bg-white mb-10">
-      <div class="grid grid-cols-1 md:grid-cols-3">
-        <div class="template-branding-choices min-w-0 border-b border-gray-300 p-8 md:border-b-0 md:border-r">
-          {% if form.header.choices|length > 5 %}
-            <div class="form-group mb-8{% if form.header.errors %} form-group-error{% endif %}">
-              {{ form.header.label(class='form-label font-bold') }}
-              {% if form.header.errors %}
-                <span class="error-message" id="header-error">{{ form.header.errors[0] }}</span>
-              {% endif %}
-              <select name="header" id="header" class="form-control w-full"{% if form.header.errors %} aria-describedby="header-error" aria-invalid="true"{% endif %}>
-                {% for value, label in form.header.choices %}
-                  <option value="{{ value }}"{% if value == form.header.data %} selected{% endif %}>{{ label }}</option>
-                {% endfor %}
-              </select>
-            </div>
-          {% else %}
-            {% call select_wrapper(form.header) %}
-              {% for option in form.header %}
-                {{ select_input(option) }}
-              {% endfor %}
-            {% endcall %}
+    <div class="w-full md:w-3/4">
+      <div class="mb-10">
+        <div class="form-group mb-2{% if form.header.errors %} form-group-error{% endif %}">
+          {{ form.header.label(class='form-label font-bold') }}
+          {% if form.header.errors %}
+            <span class="error-message" id="header-error">{{ form.header.errors[0] }}</span>
           {% endif %}
-          {% call select_wrapper(form.footer_type) %}
-            {% for option in form.footer_type %}
-              {{ select_input(option) }}
+          <select name="header" id="header" class="form-control w-1/2 max-w-full"{% if form.header.errors %} aria-describedby="header-error" aria-invalid="true"{% endif %}>
+            {% for value, label in form.header.choices %}
+              <option value="{{ value }}"{% if value == form.header.data %} selected{% endif %}>{{ label }}</option>
             {% endfor %}
-          {% endcall %}
+          </select>
         </div>
-        <div aria-live="polite" class="template-branding-preview min-w-0 bg-[#f3f4f6] p-8 md:col-span-2 [&_.email-message-meta]:hidden [&_.email-message]:mb-0">
-          <h2 class="text-[14px] font-bold uppercase tracking-wide text-gray-600 mt-0 mb-4">{{ _('Template preview') }}</h2>
-          {% for preview in previews %}
-            <div class="template-container" data-preview-header="{{ preview.header }}" data-preview-footer="{{ preview.footer }}"
-                 {% if preview.header != form.header.data or preview.footer != form.footer_type.data %}hidden{% endif %}>
-              {{ preview.html|string|translate_preview_template }}
+
+        <div aria-live="polite" class="mb-2">
+          {% for choice in header_previews %}
+            <div data-header-preview="{{ choice.value }}"{% if choice.value != form.header.data %} hidden{% endif %}>
+              {% if choice.value == "none" %}
+                <div class="border border-gray-300 p-4 min-h-[65px]"></div>
+              {% else %}
+                {{ header_preview(choice) }}
+              {% endif %}
             </div>
           {% endfor %}
         </div>
+        {% if current_user.has_permissions('manage_service') %}
+          <p class="mt-0 mb-0">
+            <a href="{{ url_for('main.service_header_settings', service_id=current_service.id) }}">{{ _('Change headers for service') }}</a>
+          </p>
+        {% endif %}
       </div>
+
+      {% call select_wrapper(form.footer_type) %}
+        <div class="inline">
+          {% for option in form.footer_type %}
+            {{ select_input(option) }}
+          {% endfor %}
+        </div>
+      {% endcall %}
+
+      <div aria-live="polite" class="-mt-2 md:-mt-8 mb-8">
+        <div data-footer-preview="wordmark"{% if form.footer_type.data != "wordmark" %} hidden{% endif %}
+             class="border border-gray-300 p-4 min-h-[65px]">
+          <div class="h-[55px] flex items-center justify-end">
+            <img src="{{ footer_logo_url }}" alt="{{ _('Canada wordmark') }}" class="h-[55px] w-auto" />
+          </div>
+        </div>
+        <div data-footer-preview="none"{% if form.footer_type.data != "none" %} hidden{% endif %}
+             class="border border-gray-300 p-4 min-h-[65px]"></div>
+      </div>
+
+      {{ page_footer(_('Save')) }}
     </div>
-    {{ page_footer(
-      _('Save'),
-      secondary_link=url_for('main.service_header_settings', service_id=current_service.id) if current_user.has_permissions('manage_service') else False,
-      secondary_link_text=_('Change headers for service') if current_user.has_permissions('manage_service') else None
-    ) }}
   {% endcall %}
   <div class="w-full md:w-3/4">
     {{ fip_notice() }}
