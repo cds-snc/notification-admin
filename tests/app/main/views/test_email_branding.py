@@ -10,9 +10,80 @@ from bs4 import BeautifulSoup
 from flask import url_for
 from flask_login import current_user
 from notifications_python_client.errors import HTTPError
+from notifications_utils.email_assets import email_asset_urls
 
 from tests import sample_uuid
-from tests.conftest import create_email_branding, normalize_spaces
+from tests.conftest import SERVICE_ONE_ID, create_email_branding, normalize_spaces
+
+
+@pytest.mark.parametrize("header", ["gc_en", "gc_fr", "1"])
+def test_header_choice_preview_renders_without_changing_default(
+    app_, client_request, service_one, mock_get_all_email_branding, mock_get_email_branding, mock_update_service, header
+):
+    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
+    service_one["organisation"] = "organisation-id"
+    page = client_request.get(".preview_branding", service_id=SERVICE_ONE_ID, header=header)
+
+    assets = email_asset_urls(get_logo_cdn_domain())
+    rendered = str(page)
+    assert (assets["gc-logo-en.png"] in rendered) is (header == "gc_en")
+    assert (assets["gc-logo-fr.png"] in rendered) is (header == "gc_fr")
+    assert ("example.png" in rendered) is (header == "1")
+    if header == "1":
+        logo = page.find("img", alt="Alt text english / Alt text french")
+        assert logo["src"] == f"https://{get_logo_cdn_domain()}/example.png"
+    assert assets["canada-logo.png"] in rendered
+    assert page.select_one(f'a[href="/services/{SERVICE_ONE_ID}/header"]')
+    assert "Make default" in page.text
+    mock_update_service.assert_not_called()
+
+
+@pytest.mark.parametrize("header", ["gc_en", "gc_fr", "1"])
+def test_header_choice_preview_sets_default(
+    app_, client_request, service_one, mock_get_all_email_branding, mock_update_service, header
+):
+    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
+    service_one["organisation"] = "organisation-id"
+    client_request.post(
+        ".preview_branding",
+        service_id=SERVICE_ONE_ID,
+        header=header,
+        _data={"header": header},
+        _expected_redirect=url_for(".service_header_settings", service_id=SERVICE_ONE_ID),
+    )
+    mock_update_service.assert_called_once_with(
+        SERVICE_ONE_ID,
+        default_header_type="custom" if header == "1" else header,
+        default_header_email_branding_id="1" if header == "1" else None,
+    )
+
+
+@pytest.mark.parametrize("method", ["get", "post"])
+@pytest.mark.parametrize("header", ["none", "unavailable-logo"])
+def test_header_choice_preview_rejects_unavailable_headers(app_, client_request, mock_update_service, method, header):
+    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
+    kwargs = {"_test_page_title": False} if method == "get" else {}
+    getattr(client_request, method)(".preview_branding", service_id=SERVICE_ONE_ID, header=header, _expected_status=400, **kwargs)
+    mock_update_service.assert_not_called()
+
+
+def test_header_choice_preview_is_unavailable_when_flag_disabled(app_, client_request):
+    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = False
+    client_request.get(
+        ".preview_branding", service_id=SERVICE_ONE_ID, header="gc_en", _expected_status=404, _test_page_title=False
+    )
+
+
+def test_legacy_branding_preview_still_saves_its_session_selection(app_, client_request, mock_update_service):
+    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
+    with client_request.session_transaction() as session:
+        session["branding_to_preview"] = {"id": "legacy-logo"}
+    client_request.post(
+        ".preview_branding",
+        service_id=SERVICE_ONE_ID,
+        _expected_redirect=url_for(".view_branding_settings", service_id=SERVICE_ONE_ID),
+    )
+    mock_update_service.assert_called_once_with(SERVICE_ONE_ID, email_branding="legacy-logo")
 
 
 def test_email_branding_page_shows_full_branding_list(platform_admin_client, mock_get_all_email_branding):

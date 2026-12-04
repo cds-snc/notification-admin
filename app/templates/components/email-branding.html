@@ -1,0 +1,37 @@
+{% from "components/notice.html" import notice %}
+
+{% macro header_preview(choice) %}
+  <div class="border border-gray-300 p-4 flex items-center gap-4 cursor-pointer outline outline-2 outline-offset-0 outline-transparent transition-all duration-150 hover:border-transparent hover:outline-yellow">
+    {% if choice.image_url %}
+      <img src="{{ choice.image_url }}" alt="{{ choice.image_alt }}"
+           class="max-w-full {{ 'h-[27px] w-auto' if choice.brand_text else 'max-h-24' }}" />
+    {% endif %}
+    {% if choice.brand_text %}
+      <span class="text-[18px] leading-[23px]">{{ choice.brand_text }}</span>
+    {% endif %}
+    {% if not choice.image_url and not choice.brand_text %}
+      <span>{{ choice.label }}</span>
+    {% endif %}
+  </div>
+{% endmacro %}
+
+{% macro fip_notice() %}
+  {% call notice('info', _('The Federal Identity Program (FIP)')) %}
+    <ul class="list list-bullet">
+      <li>{{ _('Creates consistency for people using GC services.') }}</li>
+      <li>{{ _('Helps recipients trust your message is really from the GC.') }}</li>
+    </ul>
+    <p class="mt-10">
+      <a href="https://www.canada.ca/en/treasury-board-secretariat/services/government-communications/design-standard.html">{{ _("FIP's Design Standard") }}</a>
+      {{ _('or your department may require:') }}
+    </p>
+    <ul class="list list-bullet">
+      <li>{{ _('Signature in header.') }}</li>
+      <li>{{ _('Wordmark in footer.') }}</li>
+    </ul>
+    <p class="mt-10">
+      {{ _('If unsure, check with your') }}
+      <a href="https://www.tbs-sct.canada.ca/ap/fip-pcim/coord-eng.asp">{{ _('FIP coordinator') }}</a>.
+    </p>
+  {% endcall %}
+{% endmacro %}
