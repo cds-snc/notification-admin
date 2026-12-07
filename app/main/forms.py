@@ -2062,7 +2062,7 @@ class GoLiveAboutNotificationsFormNoOrg(BaseGoLiveAboutNotificationsForm, GoLive
 
 
 class TemplateBrandingForm(StripWhitespaceForm):
-    header = RadioField(
+    header = SelectField(
         _l("Default header"),
         choices=[],
         validators=[DataRequired(message=_l("You must select an option to continue"))],
