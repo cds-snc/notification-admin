@@ -476,7 +476,7 @@ def test_logo_persisted_when_organisation_saved(
 
 
 def test_logo_does_not_get_persisted_if_updating_email_branding_client_throws_an_error(
-    platform_admin_client, mock_create_email_branding, mocker, fake_uuid
+    app_, platform_admin_client, mock_create_email_branding, mocker, fake_uuid
 ):
     with platform_admin_client.session_transaction() as session:
         user_id = session["user_id"]
@@ -492,10 +492,11 @@ def test_logo_does_not_get_persisted_if_updating_email_branding_client_throws_an
         side_effect=HTTPError(),
     )
 
-    platform_admin_client.post(
-        url_for(".create_email_branding", logo=temp_filename),
-        content_type="multipart/form-data",
-    )
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        platform_admin_client.post(
+            url_for(".create_email_branding", logo=temp_filename),
+            content_type="multipart/form-data",
+        )
 
     assert not mocked_persist_logo.called
     assert not mocked_delete_email_temp_files_by.called

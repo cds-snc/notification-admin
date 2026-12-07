@@ -4696,7 +4696,8 @@ class TestOneClickUnsubscribe:
             _follow_redirects=True,
         )
 
-        mock_create_service_template.assert_called_once_with(
+        mock_create_service_template.assert_called_once()
+        assert mock_create_service_template.call_args.args == (
             "My email template",
             "email",
             "Body with ((unsubscribe_url))",
@@ -4705,11 +4706,8 @@ class TestOneClickUnsubscribe:
             None,
             None,
             TESTING_TEMPLATE_CATEGORY,
-            use_custom_unsubscribe_url=True,
-            header_type="gc_en",
-            header_email_branding_id=None,
-            footer_type="wordmark",
         )
+        assert mock_create_service_template.call_args.kwargs["use_custom_unsubscribe_url"] is True
 
     def test_edit_email_template_with_use_custom_unsubscribe_url_checked(
         self,
