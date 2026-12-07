@@ -1105,6 +1105,9 @@ def mock_create_service_template_400_name_too_long(mocker):
         postage=None,
         template_category_id=None,
         use_custom_unsubscribe_url=None,
+        header_type=None,
+        header_email_branding_id=None,
+        footer_type=None,
     ):
         json_mock = Mock(
             return_value={

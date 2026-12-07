@@ -40,7 +40,7 @@ from app import (
 )
 from app.email_branding import (
     TEMPLATE_BRANDING_FIELDS,
-    header_choices,
+    header_choices_and_brandings,
     header_preview_choices,
     header_selection,
     legacy_template_branding,
@@ -1261,7 +1261,8 @@ def edit_template_branding(service_id, template_id):
         header=str(branding["header_email_branding_id"] or branding["header_type"]),
         footer_type=branding["footer_type"],
     )
-    form.header.choices = header_choices(current_service, branding["header_email_branding_id"], allow_none=True)
+    choices, brandings = header_choices_and_brandings(current_service, branding["header_email_branding_id"], allow_none=True)
+    form.header.choices = choices
     if form.validate_on_submit():
         service_api_client.update_service_template_branding(
             service_id,
@@ -1277,7 +1278,7 @@ def edit_template_branding(service_id, template_id):
         "views/templates/edit-template-branding.html",
         form=form,
         template_id=template_id,
-        header_previews=header_preview_choices(form.header.choices, logo_domain),
+        header_previews=header_preview_choices(form.header.choices, logo_domain, brandings),
         footer_logo_url=email_asset_urls(logo_domain)["canada-logo.png"],
     )
 

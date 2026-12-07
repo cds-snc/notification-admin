@@ -204,7 +204,7 @@ def test_edit_template_preserves_assigned_legacy_header(
     mock_get_email_branding.return_value = create_email_branding("legacy-logo")
 
     page = client_request.get(".edit_template_branding", service_id=SERVICE_ONE_ID, template_id=fake_uuid)
-    assert page.select_one('input[name="header"][checked]')["value"] == "legacy-logo"
+    assert page.select_one('select[name="header"] option:checked')["value"] == "legacy-logo"
     assert page.select_one('input[name="footer_type"][checked]')["value"] == "none"
 
 
@@ -4678,6 +4678,9 @@ class TestOneClickUnsubscribe:
             None,
             TESTING_TEMPLATE_CATEGORY,
             use_custom_unsubscribe_url=True,
+            header_type="gc_en",
+            header_email_branding_id=None,
+            footer_type="wordmark",
         )
 
     def test_edit_email_template_with_use_custom_unsubscribe_url_checked(
