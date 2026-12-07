@@ -1976,3 +1976,4 @@
 "This would go over your daily limit. Schedule this message for after {} Eastern Time. Check {}.","Cet envoi dépasserait votre limite quotidienne. Programmez ce message après {}&nbsp;h, heure de l’Est. Comparez {}."
 "Choose a date and time to schedule the send.","Choisissez une date et une heure pour programmer l’envoi."
 "You can now schedule a message to one recipient for a later time.","Vous pouvez maintenant programmer l’envoi d’un message à un destinataire pour plus tard."
+"Your password was not changed because the reset took too long. Enter your email address to start again.","Votre mot de passe n’a pas été modifié, car la réinitialisation a pris trop de temps. Entrez votre adresse courriel pour recommencer."

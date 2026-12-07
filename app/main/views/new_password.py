@@ -19,6 +19,7 @@ from app.main import main
 from app.main.forms import NewPasswordForm
 from app.main.views.two_factor import log_in_user
 from app.models.user import User
+from app.pending_password_reset import start_pending_password_reset
 from app.utils import _constructLoginData
 
 
@@ -54,12 +55,7 @@ def new_password(token):
 
     if form.validate_on_submit():
         user.reset_failed_login_count()
-        session["user_details"] = {
-            "id": user.id,
-            "email": user.email_address,
-            "password": form.new_password.data,
-            "loginData": _constructLoginData(request),
-        }
+        start_pending_password_reset(user, form.new_password.data, _constructLoginData(request))
         if user.auth_type == "email_auth":
             # they've just clicked an email link, so have done an email auth journey anyway. Just log them in.
             return log_in_user(user.id)

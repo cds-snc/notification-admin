@@ -30,7 +30,12 @@ from app.main.forms import (
     ServiceOnOffSettingForm,
     TwoFactorForm,
 )
+from app.main.views.two_factor import abandon_expired_password_reset
 from app.models.user import User
+from app.pending_password_reset import (
+    PendingPasswordResetExpired,
+    take_pending_password_reset,
+)
 from app.utils import user_is_gov_user, user_is_logged_in
 
 # Session keys
@@ -498,8 +503,15 @@ def user_profile_validate_security_keys():
     resp = user_api_client.validate_security_keys(user_id, data["credential"])
     user = User.from_id(user_id)
 
-    if "password" in session.get("user_details", {}):
-        user.update_password(session["user_details"]["password"])
+    try:
+        pending_password_reset = take_pending_password_reset(user_id)
+    except PendingPasswordResetExpired:
+        # the fido2 JS follows up with a request to the 2FA page, which sends the user to sign in
+        abandon_expired_password_reset()
+        return resp["status"]
+
+    if pending_password_reset:
+        user.update_password(pending_password_reset["password"], pending_password_reset["login_data"])
 
     # the user will have a new current_session_id set by the API - store it in the cookie for future requests
     session["current_session_id"] = user.current_session_id

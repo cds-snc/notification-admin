@@ -4,6 +4,7 @@ import uuid
 from unittest.mock import Mock
 
 import pytest
+from app.pending_password_reset import SESSION_KEY
 from flask import url_for
 from flask_login import current_user
 from notifications_python_client.errors import HTTPError
@@ -439,6 +440,8 @@ def test_validate_security_key(
     mocker,
     fake_uuid,
     password_changed,
+    fake_pending_password_reset_redis,
+    start_pending_password_reset_in_session,
 ):
     mock_login = mocker.patch("app.models.user.User.login")
     mock_validate = mocker.patch("app.user_api_client.validate_security_keys", return_value={"status": "OK"})
@@ -454,11 +457,7 @@ def test_validate_security_key(
     }
 
     if password_changed:
-        with client_request.session_transaction() as session:
-            session["user_details"] = {
-                "id": new_user["id"],
-                "password": "somepassword",
-            }
+        start_pending_password_reset_in_session(new_user, "somepassword", {"location": None})
 
     resp = client_request.logged_in_client.post(
         url_for("main.user_profile_validate_security_keys"),
@@ -469,13 +468,50 @@ def test_validate_security_key(
     with client_request.session_transaction() as session:
         assert api_nongov_user_active["current_session_id"] is None
         assert session["current_session_id"] == new_user["current_session_id"]
+        assert SESSION_KEY not in session.get("user_details", {})
 
     assert mock_validate.called
     assert mock_login.called
     if password_changed:
-        mock_change_password.assert_called_once_with("somepassword")
+        mock_change_password.assert_called_once_with("somepassword", {"location": None})
     else:
         mock_change_password.assert_not_called()
+    assert fake_pending_password_reset_redis == {}
+
+
+def test_validate_security_key_does_not_log_in_when_pending_password_reset_has_expired(
+    client,
+    api_nongov_user_active,
+    mocker,
+    fake_pending_password_reset_redis,
+    start_pending_password_reset_in_session,
+):
+    mock_login = mocker.patch("app.models.user.User.login")
+    mocker.patch("app.user_api_client.validate_security_keys", return_value={"status": "OK"})
+    mock_change_password = mocker.patch("app.models.user.User.update_password")
+    mocker.patch("app.user_api_client.get_user", return_value=api_nongov_user_active)
+
+    start_pending_password_reset_in_session(api_nongov_user_active, "somepassword", {})
+    fake_pending_password_reset_redis.clear()
+
+    resp = client.post(
+        url_for("main.user_profile_validate_security_keys"),
+        json={"credential": {"rawId": "abc", "response": {}, "type": "public-key"}},
+    )
+
+    assert resp.status_code == 200
+    mock_login.assert_not_called()
+    mock_change_password.assert_not_called()
+    with client.session_transaction() as session:
+        assert "user_details" not in session
+        assert "current_session_id" not in session
+
+    # the fido2 JS then loads the 2FA page, which sends the user to sign in where the flash message is shown
+    response = client.get(url_for("main.two_factor_sms_sent"))
+    assert response.status_code == 302
+    assert response.location == url_for("main.sign_in")
+    page = client.get(response.location)
+    assert "the reset took too long" in page.get_data(as_text=True)
 
 
 def test_non_gov_user_cannot_see_change_email_link(

@@ -1,4 +1,4 @@
-from flask import redirect, render_template, request, session, url_for
+from flask import flash, redirect, render_template, request, session, url_for
 from flask_babel import _
 from flask_login import current_user
 from user_agents import parse
@@ -7,6 +7,7 @@ from app import user_api_client
 from app.main import main
 from app.main.forms import TwoFactorForm
 from app.main.views.authenticator import Authenticator
+from app.pending_password_reset import PendingPasswordResetExpired
 from app.tou import EVENTS_KEY
 from app.utils import is_safe_redirect_url, redirect_to_sign_in
 
@@ -56,8 +57,17 @@ def two_factor_sms_sent():
 
 
 def log_in_user(user_id):
-    with Authenticator(user_id) as user:
-        return redirect_when_logged_in(user=user, platform_admin=user.platform_admin)
+    try:
+        with Authenticator(user_id) as user:
+            return redirect_when_logged_in(user=user, platform_admin=user.platform_admin)
+    except PendingPasswordResetExpired:
+        abandon_expired_password_reset()
+        return redirect(url_for("main.forgot_password"))
+
+
+def abandon_expired_password_reset():
+    session.pop("user_details", None)
+    flash(_("Your password was not changed because the reset took too long. Enter your email address to start again."))
 
 
 def redirect_when_logged_in(user, platform_admin):

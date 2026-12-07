@@ -2255,6 +2255,51 @@ def mock_update_user_password(mocker, api_user_active):
     return mocker.patch("app.user_api_client.update_password", side_effect=_update)
 
 
+class FakeRedisClient:
+    def __init__(self):
+        self.store = {}
+
+    def set(self, key, value, ex=None, raise_exception=False, **kwargs):
+        self.store[key] = value.encode() if isinstance(value, str) else value
+
+    def get(self, key, raise_exception=False):
+        return self.store.get(key)
+
+    def delete(self, *keys, raise_exception=False):
+        for key in keys:
+            self.store.pop(key, None)
+
+
+@pytest.fixture(scope="function")
+def fake_pending_password_reset_redis(mocker):
+    fake = FakeRedisClient()
+    mocker.patch("app.pending_password_reset.redis_client", fake)
+    return fake.store
+
+
+@pytest.fixture(scope="function")
+def start_pending_password_reset_in_session(app_, client, fake_pending_password_reset_redis):
+    from app.pending_password_reset import start_pending_password_reset
+    from flask import session
+
+    def _start(user, password, login_data):
+        with app_.test_request_context():
+            start_pending_password_reset(Mock(id=user["id"], email_address=user["email_address"]), password, login_data)
+            user_details = dict(session["user_details"])
+        with client.session_transaction() as client_session:
+            client_session["user_details"] = user_details
+        return user_details
+
+    return _start
+
+
+def decoded_session_cookie(app, client):
+    cookie = client.get_cookie(app.config["SESSION_COOKIE_NAME"])
+    if cookie is None:
+        return "", {}
+    return cookie.value, app.session_interface.get_signing_serializer(app).loads(cookie.value)
+
+
 @pytest.fixture(scope="function")
 def mock_update_user_attribute(mocker, api_user_active):
     def _update(user_id, **kwargs):

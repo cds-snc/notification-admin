@@ -1,8 +1,10 @@
+import json
+
 import pytest
 from bs4 import BeautifulSoup
 from flask import url_for
 
-from tests.conftest import SERVICE_ONE_ID
+from tests.conftest import SERVICE_ONE_ID, decoded_session_cookie
 
 
 def test_should_render_sms_two_factor_page(
@@ -309,8 +311,11 @@ def test_should_login_user_when_multiple_valid_email_codes_exist(
     assert response.status_code == 302
 
 
-def test_sms_two_factor_should_set_password_when_new_password_exists_in_session(
+@pytest.mark.parametrize("endpoint", ["main.two_factor_sms_sent", "main.two_factor_email_sent"])
+def test_two_factor_should_set_password_when_password_reset_is_pending(
+    app_,
     client,
+    endpoint,
     api_user_active,
     mock_get_user,
     mock_check_verify_code,
@@ -319,46 +324,64 @@ def test_sms_two_factor_should_set_password_when_new_password_exists_in_session(
     mock_create_event,
     mock_get_security_keys,
     mock_get_login_events,
+    fake_pending_password_reset_redis,
+    start_pending_password_reset_in_session,
 ):
-    with client.session_transaction() as session:
-        session["user_details"] = {
-            "id": api_user_active["id"],
-            "email": api_user_active["email_address"],
-            "password": "changedpassword",
-            "loginData": {"location": None},
-        }
+    start_pending_password_reset_in_session(api_user_active, "changedpassword", {"location": None})
 
-    response = client.post(url_for("main.two_factor_sms_sent"), data={"two_factor_code": "12345"})
+    response = client.post(url_for(endpoint), data={"two_factor_code": "12345"})
     assert response.status_code == 302
     assert response.location == url_for("main.show_accounts_or_dashboard")
 
     mock_update_user_password.assert_called_once_with(api_user_active["id"], "changedpassword", {"location": None})
+    assert fake_pending_password_reset_redis == {}
+    with client.session_transaction() as session:
+        assert "user_details" not in session
+
+    cookie, decoded = decoded_session_cookie(app_, client)
+    assert "changedpassword" not in cookie
+    assert "changedpassword" not in json.dumps(decoded, default=str)
 
 
-def test_email_two_factor_should_set_password_when_new_password_exists_in_session(
+@pytest.mark.parametrize("endpoint", ["main.two_factor_sms_sent", "main.two_factor_email_sent"])
+@pytest.mark.parametrize("record_problem", ["expired", "other_user"])
+def test_two_factor_does_not_log_in_when_pending_password_reset_has_expired(
     client,
+    endpoint,
+    record_problem,
     api_user_active,
     mock_get_user,
     mock_check_verify_code,
-    mock_get_services_with_one_service,
     mock_update_user_password,
-    mock_create_event,
     mock_get_security_keys,
     mock_get_login_events,
+    fake_pending_password_reset_redis,
+    start_pending_password_reset_in_session,
 ):
-    with client.session_transaction() as session:
-        session["user_details"] = {
-            "id": api_user_active["id"],
-            "email": api_user_active["email_address"],
-            "password": "changedpassword",
-            "loginData": {"location": None},
-        }
+    if record_problem == "expired":
+        start_pending_password_reset_in_session(api_user_active, "changedpassword", {})
+        fake_pending_password_reset_redis.clear()
+    else:
+        other_user = dict(api_user_active, id="11111111-1111-1111-1111-111111111111")
+        user_details = start_pending_password_reset_in_session(other_user, "changedpassword", {})
+        with client.session_transaction() as session:
+            session["user_details"] = dict(user_details, id=api_user_active["id"])
 
-    response = client.post(url_for("main.two_factor_email_sent"), data={"two_factor_code": "12345"})
+    response = client.post(url_for(endpoint), data={"two_factor_code": "12345"})
+
     assert response.status_code == 302
-    assert response.location == url_for("main.show_accounts_or_dashboard")
-
-    mock_update_user_password.assert_called_once_with(api_user_active["id"], "changedpassword", {"location": None})
+    assert response.location == url_for("main.forgot_password")
+    mock_update_user_password.assert_not_called()
+    assert fake_pending_password_reset_redis == {}
+    with client.session_transaction() as session:
+        assert "user_details" not in session
+        assert "current_session_id" not in session
+        assert session["_flashes"] == [
+            (
+                "message",
+                "Your password was not changed because the reset took too long. Enter your email address to start again.",
+            )
+        ]
 
 
 def test_two_factor_returns_error_when_user_is_locked(
