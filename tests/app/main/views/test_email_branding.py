@@ -663,7 +663,7 @@ class TestBranding:
             get_preview_template(email_branding)
 
         assert mock_html_template.call_args.kwargs["branding_type"] == "fip"
-        assert mock_html_template.call_args.kwargs["fip_logo_height"] == 54
+        assert mock_html_template.call_args.kwargs["fip_logo_height"] == 36
 
     def test_get_preview_template_with_default_branding_is_french(self, mocker, app_):
         class MockService:

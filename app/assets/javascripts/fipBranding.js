@@ -54,7 +54,9 @@
   }
 
   const signature = document.querySelector("#fip-signature");
-  const fileInput = document.querySelector('[data-module="file-upload"] .file-upload-field');
+  const fileInput = document.querySelector(
+    '[data-module="file-upload"] .file-upload-field',
+  );
   const generateButton = document.querySelector("#fip-generate-logo");
   const errorMessage = document.querySelector("#fip-generator-error");
 
@@ -84,7 +86,8 @@
     errorMessage.textContent = "";
 
     try {
-      const signatureContainer = signature.shadowRoot?.querySelector(".fip-container");
+      const signatureContainer =
+        signature.shadowRoot?.querySelector(".fip-container");
       if (!signatureContainer) {
         throw new Error("FIP signature preview is not ready");
       }
@@ -99,7 +102,9 @@
       }
 
       const png = await createPngWithinLimits(pngDataUrl);
-      const generatedFile = new File([png], "fip-logo.png", { type: "image/png" });
+      const generatedFile = new File([png], "fip-logo.png", {
+        type: "image/png",
+      });
       const transfer = new DataTransfer();
       transfer.items.add(generatedFile);
       fileInput.files = transfer.files;

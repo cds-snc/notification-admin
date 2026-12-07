@@ -107,4 +107,4 @@ def test_passes_fip_branding_options_to_html_template(client, mocker):
 
     assert response.status_code == 200
     assert mock_html_template.call_args.kwargs["branding_type"] == "fip"
-    assert mock_html_template.call_args.kwargs["fip_logo_height"] == 54
+    assert mock_html_template.call_args.kwargs["fip_logo_height"] == 36
