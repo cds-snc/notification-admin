@@ -119,7 +119,8 @@ def mock_get_service_settings_page_common(
         ),
     ],
 )
-def test_should_show_overview_inc_sms_daily_limit(
+# TODO: Remove this test when FF_TEMPLATE_EMAIL_BRANDING is removed
+def test_should_show_overview_inc_sms_daily_limit_REMOVE_FF(
     client,
     mocker,
     api_user_active,
@@ -145,8 +146,9 @@ def test_should_show_overview_inc_sms_daily_limit(
     mocker.patch("app.service_api_client.get_service", return_value={"data": service_one})
 
     client.login(user, mocker, service_one)
-    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
-        response = client.get(url_for("main.service_settings", service_id=SERVICE_ONE_ID))
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", False):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+            response = client.get(url_for("main.service_settings", service_id=SERVICE_ONE_ID))
     assert response.status_code == 200
     page = BeautifulSoup(response.data.decode("utf-8"), "html.parser")
     assert page.find("h1").text == "Settings"
@@ -260,7 +262,8 @@ def test_organisation_name_links_to_org_dashboard(
         ),
     ],
 )
-def test_should_show_overview_for_service_with_more_things_set_inc_sms_daily_limit(
+# TODO: Remove this test when FF_TEMPLATE_EMAIL_BRANDING is removed
+def test_should_show_overview_for_service_with_more_things_set_inc_sms_daily_limit_REMOVE_FF(
     client,
     active_user_with_permissions,
     mocker,
@@ -278,8 +281,9 @@ def test_should_show_overview_for_service_with_more_things_set_inc_sms_daily_lim
     client.login(active_user_with_permissions, mocker, service_one)
     service_one["permissions"] = permissions
     service_one["email_branding"] = uuid4()
-    with set_config(app_, "FILE_ATTACH_SERVICES", [service_one["id"]]):
-        response = client.get(url_for("main.service_settings", service_id=service_one["id"]))
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", False):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        with set_config(app_, "FILE_ATTACH_SERVICES", [service_one["id"]]):
+            response = client.get(url_for("main.service_settings", service_id=service_one["id"]))
     page = BeautifulSoup(response.data.decode("utf-8"), "html.parser")
     rows = page.find_all("tr")
     for index, row in enumerate(expected_rows):
@@ -4617,10 +4621,10 @@ class TestSendingDomain:
 def test_save_service_default_header(
     app_, client_request, service_one, mock_get_all_email_branding, mock_update_service, header, expected_type, branding_id
 ):
-    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
     service_one["organisation"] = ORGANISATION_ID
 
-    client_request.post(".service_header_settings", service_id=SERVICE_ONE_ID, _data={"header": header})
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        client_request.post(".service_header_settings", service_id=SERVICE_ONE_ID, _data={"header": header})
 
     mock_update_service.assert_called_once_with(
         SERVICE_ONE_ID, default_header_type=expected_type, default_header_email_branding_id=branding_id
@@ -4630,9 +4634,9 @@ def test_save_service_default_header(
 def test_service_header_page_offers_pool_and_logo_request(
     app_, client_request, service_one, mock_get_all_email_branding, mock_get_email_branding
 ):
-    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
     service_one["organisation"] = ORGANISATION_ID
-    page = client_request.get(".service_header_settings", service_id=SERVICE_ONE_ID)
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(".service_header_settings", service_id=SERVICE_ONE_ID)
 
     assert page.select_one('[data-testid="header-choice-gc_en"] [data-testid="default-header"]')
     assert not page.select_one('button[name="header"][value="gc_en"]')
@@ -4646,22 +4650,21 @@ def test_service_header_page_offers_pool_and_logo_request(
 
 
 @pytest.mark.parametrize("logo", ["example.png", None])
-def test_service_header_mini_preview_includes_branding_text(
-    app_, client_request, service_one, mock_get_all_email_branding, mock_get_email_branding, logo
-):
-    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
+def test_service_header_mini_preview_includes_branding_text(app_, client_request, service_one, mock_get_all_email_branding, logo):
     service_one["organisation"] = ORGANISATION_ID
-    mock_get_email_branding.side_effect = None
-    mock_get_email_branding.return_value = {
-        "email_branding": {
-            "logo": logo,
-            "text": "Test organisation <A>",
-            "alt_text_en": "English logo",
-            "alt_text_fr": "French logo",
-        }
-    }
+    brandings = mock_get_all_email_branding()
+    branding = next(branding for branding in brandings if branding["id"] == "1")
+    branding.update(
+        logo=logo,
+        text="Test organisation <A>",
+        alt_text_en="English logo",
+        alt_text_fr="French logo",
+    )
+    mock_get_all_email_branding.side_effect = None
+    mock_get_all_email_branding.return_value = brandings
 
-    page = client_request.get(".service_header_settings", service_id=SERVICE_ONE_ID)
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(".service_header_settings", service_id=SERVICE_ONE_ID)
     mini_preview = page.select_one('[data-testid="header-choice-1"]')
 
     assert "Test organisation <A>" in mini_preview.get_text()
@@ -4677,19 +4680,20 @@ def test_service_header_mini_preview_includes_branding_text(
 def test_service_header_rejects_unavailable_selections(
     app_, client_request, mock_get_all_email_branding, mock_update_service, header
 ):
-    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
-    client_request.post(
-        ".service_header_settings",
-        service_id=SERVICE_ONE_ID,
-        _data={"header": header},
-        _expected_status=200,
-    )
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        client_request.post(
+            ".service_header_settings",
+            service_id=SERVICE_ONE_ID,
+            _data={"header": header},
+            _expected_status=200,
+        )
     mock_update_service.assert_not_called()
 
 
-def test_service_header_page_is_unavailable_when_flag_disabled(app_, client_request):
-    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = False
-    client_request.get(".service_header_settings", service_id=SERVICE_ONE_ID, _expected_status=404, _test_page_title=False)
+# TODO: Remove this test when FF_TEMPLATE_EMAIL_BRANDING is removed
+def test_service_header_page_is_unavailable_when_flag_disabled_REMOVE_FF(app_, client_request):
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", False):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        client_request.get(".service_header_settings", service_id=SERVICE_ONE_ID, _expected_status=404, _test_page_title=False)
 
 
 def test_settings_shows_header_without_service_footer(
@@ -4701,12 +4705,35 @@ def test_settings_shows_header_without_service_footer(
     mock_get_service_organisation,
     single_sms_sender,
 ):
-    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
-    page = client_request.get(".service_settings", service_id=SERVICE_ONE_ID)
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(".service_settings", service_id=SERVICE_ONE_ID)
     rows = [normalize_spaces(row.text) for row in page.select("tr")]
-    assert any("Header EN-first - GC signature" in row for row in rows)
+    assert any("Default header EN-first - GC signature" in row for row in rows)
     assert not any(row.startswith(("Email branding", "Footer")) for row in rows)
     assert page.select_one(f'a[href="/services/{SERVICE_ONE_ID}/header"]')
+
+
+def test_settings_shows_custom_default_header(
+    app_,
+    client_request,
+    service_one,
+    mocker,
+    mock_get_email_branding,
+    mock_get_service_settings_page_common,
+    no_reply_to_email_addresses,
+    no_letter_contact_blocks,
+    mock_get_service_organisation,
+    single_sms_sender,
+):
+    service_one["default_header_type"] = "custom"
+    service_one["default_header_email_branding_id"] = "custom-header-id"
+    mocker.patch("app.service_api_client.get_service", return_value={"data": service_one})
+
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(".service_settings", service_id=SERVICE_ONE_ID)
+
+    rows = [normalize_spaces(row.text) for row in page.select("tr")]
+    assert any("Default header Organisation name" in row for row in rows)
 
 
 @pytest.mark.parametrize(
@@ -4720,6 +4747,6 @@ def test_settings_shows_header_without_service_footer(
 def test_existing_branding_screens_are_unchanged_with_new_header_enabled(
     app_, client_request, mock_get_all_email_branding, endpoint, heading
 ):
-    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
-    page = client_request.get(endpoint, service_id=SERVICE_ONE_ID, _test_page_title=False)
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(endpoint, service_id=SERVICE_ONE_ID, _test_page_title=False)
     assert normalize_spaces(page.select_one("h1").text) == heading
