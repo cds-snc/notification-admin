@@ -304,7 +304,7 @@ def preview_branding(service_id):
             header_options["brand_logo"] = f"{get_logo_url()}/{header_options['brand_logo']}"
         template = HTMLEmailTemplate(
             {
-                "subject": _("Header"),
+                "subject": _("Default header"),
                 "content": "# {}\n\n{}".format(
                     _("Email preview"), _("This preview shows how your logo will appear to recipients")
                 ),
