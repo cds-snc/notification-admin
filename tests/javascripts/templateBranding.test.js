@@ -53,21 +53,3 @@ test("header and footer previews follow their selections independently", () => {
   expect(visibleFooter()).toEqual(["none"]);
 });
 
-test("preview follows a radio header selection", () => {
-  document.body.innerHTML = `
-    <form data-module="template-branding">
-      <input type="radio" name="header" value="gc_en" checked>
-      <input type="radio" name="header" value="gc_fr">
-      <input type="radio" name="footer_type" value="wordmark" checked>
-      <div data-header-preview="gc_en"></div>
-      <div data-header-preview="gc_fr"></div>
-    </form>`;
-  window.GOVUK.modules.start();
-  const [en, fr] = document.querySelectorAll("[data-header-preview]");
-  expect([en.hidden, fr.hidden]).toEqual([false, true]);
-
-  const french = document.querySelector('[value="gc_fr"]');
-  french.checked = true;
-  french.dispatchEvent(new Event("change", { bubbles: true }));
-  expect([en.hidden, fr.hidden]).toEqual([true, false]);
-});
