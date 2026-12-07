@@ -257,7 +257,7 @@ class Test(Development):
     NO_BRANDING_ID = "0af93cf1-2c49-485f-878f-f3e662e651ef"
     GC_ORGANISATIONS_BUCKET_NAME = None
     VITE_HMR_ENABLED = False
-    FF_TEMPLATE_EMAIL_BRANDING = False
+    FF_TEMPLATE_EMAIL_BRANDING = True
 
 
 class ProductionFF(Config):
@@ -282,6 +282,7 @@ class ProductionFF(Config):
     NO_BRANDING_ID = "0af93cf1-2c49-485f-878f-f3e662e651ef"
     GC_ORGANISATIONS_BUCKET_NAME = None
     FF_REPORT_API = False
+    FF_TEMPLATE_EMAIL_BRANDING = False
 
 
 class Production(Config):
