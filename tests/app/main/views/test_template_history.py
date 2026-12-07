@@ -5,7 +5,7 @@ from notifications_python_client.errors import HTTPError
 from notifications_utils.email_assets import email_asset_urls
 
 from tests import template_version_json
-from tests.conftest import create_email_branding
+from tests.conftest import create_email_branding, set_config
 
 
 def test_view_template_version(
@@ -78,7 +78,6 @@ def test_view_template_versions_render_branding_for_each_version(
     mock_has_permissions,
     fake_uuid,
 ):
-    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
     service_id = fake_uuid
     template_id = fake_uuid
     versions = [
@@ -116,7 +115,8 @@ def test_view_template_versions_render_branding_for_each_version(
         return_value=create_email_branding("history-logo"),
     )
 
-    response = logged_in_client.get(url_for(".view_template_versions", service_id=service_id, template_id=template_id))
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        response = logged_in_client.get(url_for(".view_template_versions", service_id=service_id, template_id=template_id))
 
     assert response.status_code == 200
     previews = BeautifulSoup(response.get_data(as_text=True), "html.parser").select("ol.list-decimal > li .template-preview")
