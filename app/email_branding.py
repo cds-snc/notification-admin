@@ -6,7 +6,7 @@ from app.notify_client.email_branding_client import email_branding_client
 TEMPLATE_BRANDING_FIELDS = ("header_type", "header_email_branding_id", "footer_type")
 
 
-def header_choices(service, current_branding_id=None):
+def header_choices_and_brandings(service, current_branding_id=None):
     choices = [("gc_en", _("EN-first - GC signature")), ("gc_fr", _("FR-first - GC signature"))]
     logos = (
         email_branding_client.get_all_email_branding(organisation_id=service.organisation_id) if service.organisation_id else []
@@ -16,6 +16,11 @@ def header_choices(service, current_branding_id=None):
         if branding_id and not any(str(logo["id"]) == str(branding_id) for logo in logos):
             logos.append(email_branding_client.get_email_branding(branding_id)["email_branding"])
     choices.extend((str(logo["id"]), logo["name"]) for logo in logos)
+    return choices, logos
+
+
+def header_choices(service, current_branding_id=None):
+    choices, _ = header_choices_and_brandings(service, current_branding_id)
     return choices
 
 
@@ -25,18 +30,19 @@ def header_selection(value):
     return {"header_type": "custom", "header_email_branding_id": value}
 
 
-def header_preview_choices(choices, asset_domain):
+def header_preview_choices(choices, asset_domain, brandings):
     assets = email_asset_urls(asset_domain)
+    branding_by_id = {str(branding["id"]): branding for branding in brandings}
     previews = []
     for value, label in choices:
         image_url, image_alt, brand_text = None, label, None
         if value in ("gc_en", "gc_fr"):
             image_url = assets["gc-logo-fr.png" if value == "gc_fr" else "gc-logo-en.png"]
         elif value != "none":
-            branding = email_branding_client.get_email_branding(value)["email_branding"]
+            branding = branding_by_id[value]
             image_url = f"https://{asset_domain}/{branding['logo']}" if branding["logo"] else None
-            image_alt = " / ".join(text for text in (branding["alt_text_en"], branding["alt_text_fr"]) if text)
-            brand_text = branding["text"]
+            image_alt = " / ".join(text for text in (branding.get("alt_text_en"), branding.get("alt_text_fr")) if text)
+            brand_text = branding.get("text")
         previews.append(
             {"value": value, "label": label, "image_url": image_url, "image_alt": image_alt, "brand_text": brand_text}
         )
