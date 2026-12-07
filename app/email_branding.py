@@ -6,7 +6,7 @@ from app.notify_client.email_branding_client import email_branding_client
 TEMPLATE_BRANDING_FIELDS = ("header_type", "header_email_branding_id", "footer_type")
 
 
-def header_choices_and_brandings(service, current_branding_id=None):
+def header_choices_and_brandings(service, current_branding_id=None, allow_none=False):
     choices = [("gc_en", _("EN-first - GC signature")), ("gc_fr", _("FR-first - GC signature"))]
     logos = (
         email_branding_client.get_all_email_branding(organisation_id=service.organisation_id) if service.organisation_id else []
@@ -16,13 +16,13 @@ def header_choices_and_brandings(service, current_branding_id=None):
         if branding_id and not any(str(logo["id"]) == str(branding_id) for logo in logos):
             logos.append(email_branding_client.get_email_branding(branding_id)["email_branding"])
     choices.extend((str(logo["id"]), logo["name"]) for logo in logos)
+    if allow_none:
+        choices.append(("none", _("No header")))
     return choices, logos
 
 
 def header_choices(service, current_branding_id=None, allow_none=False):
-    choices, _ = header_choices_and_brandings(service, current_branding_id)
-    if allow_none:
-        choices.append(("none", _("No header")))
+    choices, _brandings = header_choices_and_brandings(service, current_branding_id, allow_none)
     return choices
 
 
