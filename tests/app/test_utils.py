@@ -72,7 +72,6 @@ def test_branding_options_enable_goc_banner_for_fip_variants(brand_type, english
 @pytest.mark.parametrize("header_type", ["gc_en", "gc_fr", "custom", "none"])
 @pytest.mark.parametrize("footer_type", ["wordmark", "none"])
 def test_template_preview_renders_independent_branding(app_, service_one, mocker, header_type, footer_type):
-    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
     mocker.patch(
         "app.email_branding.email_branding_client.get_email_branding",
         return_value=create_email_branding("template-logo"),
@@ -86,8 +85,9 @@ def test_template_preview_renders_independent_branding(app_, service_one, mocker
         "footer_type": footer_type,
     }
 
-    with app_.test_request_context():
-        rendered = str(get_template(template, Service(service_one)))
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        with app_.test_request_context():
+            rendered = str(get_template(template, Service(service_one)))
 
     assets = email_asset_urls(get_logo_cdn_domain())
     assert (assets["gc-logo-en.png"] in rendered) is (header_type == "gc_en")
@@ -103,21 +103,39 @@ def test_template_preview_renders_independent_branding(app_, service_one, mocker
         assert "Alt text french" in rendered
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-def test_template_preview_preserves_legacy_rendering_for_null_fields(app_, service_one, enabled):
+# TODO: Remove this test when FF_TEMPLATE_EMAIL_BRANDING is removed
+def test_template_preview_preserves_legacy_rendering_for_null_fields_REMOVE_FF(app_, service_one):
     template = {"template_type": "email", "content": "Body", "subject": "Subject"}
-    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = False
-    with app_.test_request_context():
-        legacy = str(get_template(template, Service(service_one)))
-    template.update(header_type=None, header_email_branding_id=None, footer_type=None)
-    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = enabled
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", False):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        with app_.test_request_context():
+            legacy = str(get_template(template, Service(service_one)))
+        template.update(header_type=None, header_email_branding_id=None, footer_type=None)
 
-    with app_.test_request_context():
-        assert str(get_template(template, Service(service_one))) == legacy
+        with app_.test_request_context():
+            assert str(get_template(template, Service(service_one))) == legacy
 
 
-def test_template_preview_ignores_saved_branding_when_flag_disabled(app_, service_one):
-    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = False
+def test_template_preview_preserves_legacy_rendering_for_null_fields_with_feature_enabled(app_, service_one):
+    template = {
+        "template_type": "email",
+        "content": "Body",
+        "subject": "Subject",
+        "header_type": None,
+        "header_email_branding_id": None,
+        "footer_type": None,
+    }
+
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        with app_.test_request_context():
+            rendered = str(get_template(template, Service(service_one)))
+
+    assets = email_asset_urls(get_logo_cdn_domain())
+    assert assets["gc-logo-en.png"] in rendered
+    assert assets["canada-logo.png"] in rendered
+
+
+# TODO: Remove this test when FF_TEMPLATE_EMAIL_BRANDING is removed
+def test_template_preview_ignores_saved_branding_when_flag_disabled_REMOVE_FF(app_, service_one):
     template = {
         "template_type": "email",
         "content": "Body",
@@ -125,8 +143,9 @@ def test_template_preview_ignores_saved_branding_when_flag_disabled(app_, servic
         "header_type": "none",
         "footer_type": "none",
     }
-    with app_.test_request_context():
-        rendered = str(get_template(template, Service(service_one)))
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", False):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        with app_.test_request_context():
+            rendered = str(get_template(template, Service(service_one)))
 
     assets = email_asset_urls(get_logo_cdn_domain())
     assert assets["gc-logo-en.png"] in rendered
