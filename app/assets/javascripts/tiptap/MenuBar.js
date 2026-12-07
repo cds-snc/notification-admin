@@ -271,6 +271,7 @@ const MenuBar = ({
   toggleLabel,
   useUnifiedConditionalButton = false,
   templateType = "email",
+  showDataRatesNote = false,
 }) => {
   if (!editor) {
     return null;
@@ -321,8 +322,13 @@ const MenuBar = ({
       tabLabel: t.infoPane4.label,
       Component: DataRatesNoteInfoPane,
       templateTypes: ["sms"],
+      // TODO: remove once FF_DATA_RATES_NOTICE is removed
+      enabled: showDataRatesNote,
     },
-  ].filter(({ templateTypes }) => templateTypes.includes(templateType));
+  ].filter(
+    ({ templateTypes, enabled = true }) =>
+      enabled && templateTypes.includes(templateType),
+  );
 
   // Helper to run an editor action and announce the resulting state change.
   // We perform the action (which usually pulls focus to the editor) immediately,

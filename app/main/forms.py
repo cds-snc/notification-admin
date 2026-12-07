@@ -887,11 +887,18 @@ class BaseTemplateFormWithCategory(BaseTemplateForm):
 
 
 DATA_RATES_NOTICE_NONE = "none"
-DATA_RATES_NOTICE_DEFAULT = "both"
+DATA_RATES_NOTICE_DEFAULT = "en_fr"
 DATA_RATES_NOTICES = {
-    "both": "Data rates apply. Frais de données s'appliquent.",
+    "en_fr": "Data rates apply. Frais de données s'appliquent.",
+    "fr_en": "Frais de données s'appliquent. Data rates apply.",
     "en": "Data rates apply.",
     "fr": "Frais de données s'appliquent.",
+}
+DATA_RATES_NOTICE_LANGUAGES = {
+    "en_fr": _l("Bilingual, English first"),
+    "fr_en": _l("Bilingual, French first"),
+    "en": _l("English"),
+    "fr": _l("French"),
 }
 DATA_RATES_NOTICE_SEPARATOR = "\n\n"
 FULL_URL_REGEX = re.compile(r"https?://\S", re.IGNORECASE)
@@ -924,6 +931,15 @@ class SMSTemplateFormWithCategory(BaseTemplateFormWithCategory):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # TODO: remove this check (and the related ones below) once FF_DATA_RATES_NOTICE is removed
+        if not current_app.config.get("FF_DATA_RATES_NOTICE"):
+            del self.data_rates_notice
+            return
+        # Prefix each notice with its language so the options can be told apart, especially by screen reader users
+        self.data_rates_notice.choices = [
+            (key, _l("{language}: {notice}").format(language=DATA_RATES_NOTICE_LANGUAGES[key], notice=notice))
+            for key, notice in DATA_RATES_NOTICES.items()
+        ] + [(DATA_RATES_NOTICE_NONE, _l("No data rates note"))]
         # The notice is stored at the end of the template content. When the select was not submitted
         # (initial page load, or a re-post of the full content), split it out of the content.
         if not self.data_rates_notice.raw_data:
@@ -949,6 +965,8 @@ class SMSTemplateFormWithCategory(BaseTemplateFormWithCategory):
     def validate(self, extra_validators=None):
         if not super().validate(extra_validators):
             return False
+        if self.data_rates_notice is None:
+            return True
         # Merge the notice into the content so it is saved and previewed as part of the message
         body = split_data_rates_notice(self.template_content.data)[0]
         self.template_content.data = add_data_rates_notice(body, self.data_rates_notice.data)
@@ -956,7 +974,13 @@ class SMSTemplateFormWithCategory(BaseTemplateFormWithCategory):
 
     @property
     def editor_content(self):
+        if self.data_rates_notice is None:
+            return self.template_content.data
         return split_data_rates_notice(self.template_content.data)[0]
+
+    @property
+    def has_data_rates_notice(self):
+        return self.data_rates_notice is not None and self.data_rates_notice.data in DATA_RATES_NOTICES
 
     template_content = TextAreaField(
         _l("Text message"),

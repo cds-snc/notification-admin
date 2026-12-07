@@ -3127,13 +3127,14 @@ def test_should_create_sms_template_without_downgrading_unicode_characters(
     "posted_notice, expected_content",
     [
         (None, "Hello\n\nData rates apply. Frais de données s'appliquent."),
+        ("fr_en", "Hello\n\nFrais de données s'appliquent. Data rates apply."),
         ("en", "Hello\n\nData rates apply."),
         ("fr", "Hello\n\nFrais de données s'appliquent."),
         ("none", "Hello"),
     ],
 )
 def test_create_sms_template_appends_data_rates_notice(
-    client_request, mock_create_service_template, mock_get_template_categories, posted_notice, expected_content
+    client_request, mock_create_service_template, mock_get_template_categories, app_, posted_notice, expected_content
 ):
     data = {
         "name": "new name",
@@ -3143,26 +3144,32 @@ def test_create_sms_template_appends_data_rates_notice(
     if posted_notice:
         data["data_rates_notice"] = posted_notice
 
-    client_request.post(".add_service_template", service_id=SERVICE_ONE_ID, template_type="sms", _data=data, _expected_status=302)
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        client_request.post(
+            ".add_service_template", service_id=SERVICE_ONE_ID, template_type="sms", _data=data, _expected_status=302
+        )
 
     assert mock_create_service_template.call_args[0][2] == expected_content
 
 
 def test_create_sms_template_requires_data_rates_notice_with_full_url(
-    client_request, mock_create_service_template, mock_get_template_categories
+    client_request, mock_create_service_template, mock_get_template_categories, app_
 ):
-    page = client_request.post(
-        ".add_service_template",
-        service_id=SERVICE_ONE_ID,
-        template_type="sms",
-        _data={
-            "name": "new name",
-            "template_content": "Go to https://canada.ca",
-            "data_rates_notice": "none",
-            "template_category_id": TESTING_TEMPLATE_CATEGORY,
-        },
-        _expected_status=200,
-    )
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        page = client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="sms",
+            _data={
+                "name": "new name",
+                "template_content": "Go to https://canada.ca",
+                "data_rates_notice": "none",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+            },
+            _expected_status=200,
+        )
 
     assert "Add a data rates note when your message contains a link" in page.select_one("#data_rates_notice-error").text
     mock_create_service_template.assert_not_called()
@@ -3172,15 +3179,17 @@ def test_create_sms_template_requires_data_rates_notice_with_full_url(
     "content, expected_editor_content, expected_notice",
     [
         ("Hello\n\nData rates apply.", "Hello", "en"),
-        ("Hello\n\nData rates apply. Frais de données s'appliquent.", "Hello", "both"),
+        ("Hello\n\nData rates apply. Frais de données s'appliquent.", "Hello", "en_fr"),
+        ("Hello\n\nFrais de données s'appliquent. Data rates apply.", "Hello", "fr_en"),
         ("Hello ((name))", "Hello ((name))", "none"),
-        ("Go to https://canada.ca", "Go to https://canada.ca", "both"),
+        ("Go to https://canada.ca", "Go to https://canada.ca", "en_fr"),
     ],
 )
 def test_edit_sms_template_splits_data_rates_notice_from_content(
     client_request,
     mock_get_service_template,
     fake_uuid,
+    app_,
     content,
     expected_editor_content,
     expected_notice,
@@ -3189,10 +3198,101 @@ def test_edit_sms_template_splits_data_rates_notice_from_content(
         "data": template_json(SERVICE_ONE_ID, fake_uuid, "Two week reminder", "sms", content, process_type=None)
     }
 
-    page = client_request.get(".edit_service_template", service_id=SERVICE_ONE_ID, template_id=fake_uuid)
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        page = client_request.get(".edit_service_template", service_id=SERVICE_ONE_ID, template_id=fake_uuid)
 
     assert page.select_one("input#template_content")["value"] == expected_editor_content
     assert page.select_one("#data_rates_notice option[selected]")["value"] == expected_notice
+    assert "'sms', true);" in str(page)
+
+
+def test_edit_sms_template_data_rates_notice_options_are_labelled_by_language(
+    client_request, mock_get_service_template, fake_uuid, app_
+):
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        page = client_request.get(".edit_service_template", service_id=SERVICE_ONE_ID, template_id=fake_uuid)
+
+    options = page.select("#data_rates_notice option")
+    assert [(option["value"], normalize_spaces(option.text)) for option in options] == [
+        ("en_fr", "Bilingual, English first: Data rates apply. Frais de données s'appliquent."),
+        ("fr_en", "Bilingual, French first: Frais de données s'appliquent. Data rates apply."),
+        ("en", "English: Data rates apply."),
+        ("fr", "French: Frais de données s'appliquent."),
+        ("none", "No data rates note"),
+    ]
+    assert [option.get("data-notice-text") for option in options] == [
+        "Data rates apply. Frais de données s'appliquent.",
+        "Frais de données s'appliquent. Data rates apply.",
+        "Data rates apply.",
+        "Frais de données s'appliquent.",
+        "",
+    ]
+
+
+@pytest.mark.parametrize(
+    "posted_notice, expected_error",
+    [
+        ("en", "Too many characters. The data rates note counts toward the limit."),
+        ("none", "Too many characters"),
+    ],
+)
+def test_create_sms_template_too_big_explains_data_rates_notice(
+    client_request,
+    mock_create_service_template_content_too_big,
+    mock_get_template_categories,
+    app_,
+    posted_notice,
+    expected_error,
+):
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        page = client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="sms",
+            _data={
+                "name": "new name",
+                "template_content": "template content",
+                "data_rates_notice": posted_notice,
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+            },
+            _expected_status=200,
+        )
+
+    summary_errors = [normalize_spaces(item.text) for item in page.select("[data-testid=validation_summary] li")]
+    assert summary_errors == [f"Text message: {expected_error}"]
+
+
+# TODO: remove this test once FF_DATA_RATES_NOTICE is removed
+def test_sms_template_data_rates_notice_disabled_REMOVE_FF(
+    client_request, mock_create_service_template, mock_get_service_template, mock_get_template_categories, fake_uuid, app_
+):
+    content = "Go to https://canada.ca\n\nData rates apply."
+    mock_get_service_template.side_effect = lambda *args, **kwargs: {
+        "data": template_json(SERVICE_ONE_ID, fake_uuid, "Two week reminder", "sms", content, process_type=None)
+    }
+
+    with set_config(app_, "FF_DATA_RATES_NOTICE", False):
+        page = client_request.get(".edit_service_template", service_id=SERVICE_ONE_ID, template_id=fake_uuid)
+        client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="sms",
+            _data={
+                "name": "new name",
+                "template_content": "Go to https://canada.ca",
+                "data_rates_notice": "none",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+            },
+            _expected_status=302,
+        )
+
+    assert page.select_one("#data_rates_notice") is None
+    assert "'sms', false);" in str(page)
+    assert page.select_one("input#template_content")["value"] == content
+    assert mock_create_service_template.call_args[0][2] == "Go to https://canada.ca"
 
 
 def test_should_show_message_before_redacting_template(

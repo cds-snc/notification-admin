@@ -135,7 +135,6 @@ export const translations = {
     },
     infoPane4: {
       label: "Data rates note",
-      title: "Data rates note",
       p1: "Recipients use their mobile data when they open your link. Canadian mobile carriers require a data rates note in text messages that contain a link.",
     },
     infoTabsLabel: "Help topics",
@@ -262,7 +261,6 @@ export const translations = {
     },
     infoPane4: {
       label: "Mention sur les frais de données",
-      title: "Mention sur les frais de données",
       p1: "Vos destinataires utilisent leurs données mobiles lorsqu’ils ouvrent votre lien. Les opérateurs mobiles canadiens exigent une mention sur les frais de données dans les messages texte contenant un lien.",
     },
     infoTabsLabel: "Rubriques d'aide",
