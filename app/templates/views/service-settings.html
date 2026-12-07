@@ -138,7 +138,7 @@
           }}
         {% endcall %}
         {% call settings_row(if_has_permission='email') %}
-          {% set txt = _('Header') if config['FF_TEMPLATE_EMAIL_BRANDING'] else _('Email branding') %}
+          {% set txt = _('Default header') if config['FF_TEMPLATE_EMAIL_BRANDING'] else _('Email branding') %}
           {{ text_field(txt) }}
           {% set value = _('Your branding<br> ({})') %}
           {% if config['FF_TEMPLATE_EMAIL_BRANDING'] %}
