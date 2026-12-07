@@ -15,7 +15,8 @@
           preview.hidden = preview.dataset.headerPreview !== header;
         });
         form.querySelectorAll("[data-footer-preview]").forEach((preview) => {
-          preview.hidden = !footer || preview.dataset.footerPreview !== footer.value;
+          preview.hidden =
+            !footer || preview.dataset.footerPreview !== footer.value;
         });
       };
       form.addEventListener("change", update);
