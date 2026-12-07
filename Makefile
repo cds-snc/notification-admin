@@ -10,6 +10,7 @@ GIT_COMMIT ?= $(shell git rev-parse HEAD 2> /dev/null || echo "")
 AWS_PROFILE ?= notify-staging
 AWS_CLI ?= /usr/local/bin/aws
 AWS_PROFILE_ENV = $(if $(and $(AWS_ACCESS_KEY_ID),$(AWS_SECRET_ACCESS_KEY)),,AWS_PROFILE="$(AWS_PROFILE)")
+LOCAL_UTILS_PATH ?= /notification-utils
 
 
 .PHONY: help
@@ -53,6 +54,19 @@ freeze-requirements:
 .PHONY: test-requirements
 test-requirements:
 	poetry check --lock
+
+.PHONY: use-local-utils
+use-local-utils: ## Use the local notification-utils checkout (editable) instead of the pinned git tag
+	@test -f "$(LOCAL_UTILS_PATH)/pyproject.toml" || { echo "No notification-utils checkout found at $(LOCAL_UTILS_PATH). Mount it there or run: make use-local-utils LOCAL_UTILS_PATH=/path/to/notification-utils"; exit 1; }
+	poetry run python -m pip install --no-deps -e "$(LOCAL_UTILS_PATH)"
+	@poetry run python -c "import notifications_utils; print('notifications_utils ->', notifications_utils.__file__)"
+	@echo "Restart the Flask server to pick up the change. Re-run this after any 'poetry install'."
+
+.PHONY: use-remote-utils
+use-remote-utils: ## Revert notifications-utils to the git tag pinned in poetry.lock
+	poetry run python -m pip uninstall -y notifications-utils
+	poetry install
+	@poetry run python -c "import notifications_utils; print('notifications_utils ->', notifications_utils.__file__)"
 
 .PHONY: coverage
 coverage: venv ## Create coverage report
