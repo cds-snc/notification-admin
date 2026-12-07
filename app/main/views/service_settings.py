@@ -29,7 +29,7 @@ from app import (
     service_api_client,
     user_api_client,
 )
-from app.email_branding import header_choices, header_preview_choices, header_selection
+from app.email_branding import header_choices_and_brandings, header_preview_choices, header_selection
 from app.main import main
 from app.main.forms import (
     ChangeEmailFromServiceForm,
@@ -1385,7 +1385,8 @@ def service_header_settings(service_id):
         abort(404)
     selection = str(current_service.default_header_email_branding_id or current_service.default_header_type)
     form = ServiceHeaderForm()
-    form.header.choices = header_choices(current_service)
+    choices, brandings = header_choices_and_brandings(current_service)
+    form.header.choices = choices
     if form.validate_on_submit():
         header = header_selection(form.header.data)
         current_service.update(
@@ -1398,7 +1399,7 @@ def service_header_settings(service_id):
     return render_template(
         "views/service-settings/branding/header-settings.html",
         form=form,
-        choices=header_preview_choices(form.header.choices, get_logo_cdn_domain()),
+        choices=header_preview_choices(form.header.choices, get_logo_cdn_domain(), brandings),
         current_header=selection,
     )
 
