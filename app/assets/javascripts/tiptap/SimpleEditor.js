@@ -95,7 +95,6 @@ const SimpleEditor = ({
   preferenceUpdateUrl,
   csrfToken,
   templateType = "email",
-  showDataRatesNote = false,
 }) => {
   const isSms = templateType === "sms";
   const t = translations[lang] || translations.en;
@@ -867,7 +866,6 @@ const SimpleEditor = ({
             toggleLabel={toggleLabel}
             useUnifiedConditionalButton={useUnifiedConditionalButton}
             templateType={templateType}
-            showDataRatesNote={showDataRatesNote}
           />
         )}
         <div className="editor-content" aria-busy={!editorReady}>

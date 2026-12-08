@@ -22,7 +22,6 @@ export const load = function (
   preferenceUpdateUrl,
   csrfToken,
   templateType = "email",
-  showDataRatesNote = false,
 ) {
   const root = createRoot(element);
   root.render(
@@ -36,7 +35,6 @@ export const load = function (
       preferenceUpdateUrl={preferenceUpdateUrl}
       csrfToken={csrfToken}
       templateType={templateType}
-      showDataRatesNote={showDataRatesNote}
     />,
   );
 };

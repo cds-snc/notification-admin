@@ -131,10 +131,7 @@ def delete_preview_data(service_id, template_id=None):
     redis_client.delete(key)
 
 
-def get_char_limit_error_msg(form=None):
-    # The data rates notice is not shown in the editor, so explain that it counts toward the limit
-    if getattr(form, "has_data_rates_notice", False):
-        return _("Too many characters. The data rates note counts toward the limit.")
+def get_char_limit_error_msg():
     return _("Too many characters")
 
 
@@ -1130,7 +1127,7 @@ def add_service_template(service_id, template_type, template_folder_id=None):  #
                 and "content" in e.message
                 and any(["character count greater than" in x for x in e.message["content"]])
             ):
-                error_message = get_char_limit_error_msg(form)
+                error_message = get_char_limit_error_msg()
                 form.template_content.errors.extend([error_message])
             elif "name" in e.message and any(["Template name must be less than" in x for x in e.message["name"]]):
                 error_message = (_("Template name must be less than {char_limit} characters")).format(
@@ -1319,7 +1316,7 @@ def edit_service_template(service_id, template_id):
                 except HTTPError as e:
                     if e.status_code == 400:
                         if "content" in e.message and any(["character count greater than" in x for x in e.message["content"]]):
-                            error_message = get_char_limit_error_msg(form)
+                            error_message = get_char_limit_error_msg()
                             form.template_content.errors.extend([error_message])
                         elif "name" in e.message and any(["Template name must be less than" in x for x in e.message["name"]]):
                             error_message = (_("Template name must be less than {char_limit} characters")).format(
@@ -1929,7 +1926,7 @@ def create_from_sample_template(service_id, template_type, template_id, template
                 and "content" in e.message
                 and any(["character count greater than" in x for x in e.message["content"]])
             ):
-                error_message = get_char_limit_error_msg(form)
+                error_message = get_char_limit_error_msg()
                 form.template_content.errors.extend([error_message])
             elif "name" in e.message and any(["Template name must be less than" in x for x in e.message["name"]]):
                 error_message = (_("Template name must be less than {char_limit} characters")).format(
