@@ -76,12 +76,10 @@ def test_notification_preview_uses_sent_template_branding(
         get_version.assert_called_once_with(service_one["id"], notification["template"]["id"], 3)
 
 
-<<<<<<< HEAD
 def test_notification_preview_preserves_present_branding_when_filling_missing_fields(
     app_, client_request, mocker, service_one, fake_uuid
 ):
-    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
-    notification = create_notification(template_type="email")
+    notification = create_notification_without_branding(template_type="email")
     notification["template"]["header_type"] = "none"
     mocker.patch("app.notification_api_client.get_notification", return_value=notification)
     get_version = mocker.patch(
@@ -99,7 +97,8 @@ def test_notification_preview_preserves_present_branding_when_filling_missing_fi
         return_value=create_email_branding("sent-logo"),
     )
 
-    page = client_request.get("main.view_notification", service_id=service_one["id"], notification_id=fake_uuid)
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get("main.view_notification", service_id=service_one["id"], notification_id=fake_uuid)
 
     assert page.find("img", alt="Alt text english / Alt text french") is None
     assert email_asset_urls(get_logo_cdn_domain())["canada-logo.png"] in [
