@@ -75,20 +75,43 @@
   {% call form_wrapper(
     show_validation_summary=True,
     form=form,
-    field_order=['name', 'template_content', 'template_category_id']
+    field_order=['name', 'template_content', 'data_rates_notice', 'template_category_id']
   ) %}
     <div class="grid-row contain-floats">
       <div class="md:w-2/3 px-gutterHalf">
         {{ textbox(form.name, width='w-full', hint=_('This will not show in the message. Use a name that helps you find the template when you need it.'), testid="template-name") }}
       </div>
       <div class="md:w-2/3 px-gutterHalf">
-        {{ tiptap_editor(
+        {% call tiptap_editor(
           editorId='template_content',
           labelId='template_content-label',
-          initialContent=form.template_content.data,
+          initialContent=form.editor_content,
           templateType='sms',
           hint=_('<span id="sms-char-count-current"></span> of {} characters maximum.').format(sms_char_count_limit)|safe,
-          initialMode="rte" if current_user.default_editor_is_rte else "markdown") }}
+          initialMode="rte" if current_user.default_editor_is_rte else "markdown") %}
+          {# TODO: remove this check once FF_DATA_RATES_NOTICE is removed #}
+          {% set notice_field = form.data_rates_notice %}
+          {% if notice_field is not none %}
+          <div class="form-group mt-4 mb-0{% if notice_field.errors %} form-group-error{% endif %}">
+            <label class="form-label" for="{{ notice_field.id }}">{{ notice_field.label.text }}</label>
+            <span id="{{ notice_field.id }}-hint" class="form-hint">
+              {{ _('Required when your message contains a link. The note is added to the end of your message.') }}
+            </span>
+            {% if notice_field.errors %}
+              <span class="error-message" data-module="track-error" data-error-type="{{ notice_field.errors[0] }}" data-error-label="{{ notice_field.name }}" id="{{ notice_field.name }}-error">
+                <span class="sr-only">{{ _('Error') }}:</span> {{ notice_field.errors[0] }}
+              </span>
+            {% endif %}
+            <select id="{{ notice_field.id }}" name="{{ notice_field.name }}" class="form-control w-full"
+                    aria-describedby="{{ notice_field.id }}-hint{% if notice_field.errors %} {{ notice_field.name }}-error{% endif %}"
+                    data-testid="data-rates-notice">
+              {% for value, label, selected, _render_kw in notice_field.iter_choices() %}
+                <option value="{{ value }}" data-notice-text="{{ form.DATA_RATES_NOTICES.get(value, '') }}"{% if selected %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          {% endif %}
+        {% endcall %}
 
         {{ sms_character_info(current_service.sms_daily_limit | format_number, current_service.name if current_service.prefix_sms else '', sms_char_count_limit) }}
 
