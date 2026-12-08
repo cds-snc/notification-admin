@@ -46,6 +46,7 @@ from tests.conftest import (
     ElementNotFound,
     create_active_caseworking_user,
     create_active_user_view_permissions,
+    create_email_branding,
     create_email_template,
     create_letter_contact_block,
     create_letter_template,
@@ -802,6 +803,37 @@ def test_should_show_attachments_widget_on_email_template_page(
     assert url_for("main.remove_files", service_id=SERVICE_ONE_ID, template_id=fake_uuid) in str(page)
     assert url_for("main.template_attachment_status", service_id=SERVICE_ONE_ID, template_id=fake_uuid) in str(page)
     assert url_for("main.download_template_attachment", service_id=SERVICE_ONE_ID, template_id=fake_uuid) in str(page)
+
+
+def test_existing_email_template_preview_keeps_saved_branding_when_service_default_changes(
+    client_request, mock_get_template_folders, mock_get_limit_stats, fake_uuid, service_one, app_, mocker
+):
+    current_user.verified_phonenumber = True
+    service_one["default_header_type"] = "custom"
+    service_one["default_header_email_branding_id"] = "new-default-logo"
+    template = template_json(SERVICE_ONE_ID, fake_uuid, type_="email")
+    template.update(
+        header_type="custom",
+        header_email_branding_id="existing-template-logo",
+        footer_type="wordmark",
+    )
+    mocker.patch("app.service_api_client.get_service_template", return_value={"data": template})
+    get_email_branding = mocker.patch(
+        "app.email_branding.email_branding_client.get_email_branding",
+        side_effect=lambda branding_id: create_email_branding(branding_id, {"logo": f"{branding_id}.png"}),
+    )
+
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(
+            ".view_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _test_page_title=False,
+        )
+
+    assert "existing-template-logo.png" in str(page)
+    assert "new-default-logo.png" not in str(page)
+    get_email_branding.assert_called_once_with("existing-template-logo")
 
 
 def test_should_not_render_unsafe_or_deleted_template_attachments_on_template_page_reload(
