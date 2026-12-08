@@ -2255,9 +2255,33 @@ def mock_update_user_password(mocker, api_user_active):
     return mocker.patch("app.user_api_client.update_password", side_effect=_update)
 
 
+class FakeRedisPipeline:
+    def __init__(self, client):
+        self.client = client
+        self.commands = []
+
+    def get(self, key):
+        self.commands.append(lambda: self.client.get(key))
+
+    def delete(self, *keys):
+        self.commands.append(lambda: self.client.delete(*keys))
+
+    def execute(self):
+        return [command() for command in self.commands]
+
+
 class FakeRedisClient:
+    active = True
+
     def __init__(self):
         self.store = {}
+
+    @property
+    def redis_store(self):
+        return self
+
+    def pipeline(self):
+        return FakeRedisPipeline(self)
 
     def set(self, key, value, ex=None, raise_exception=False, **kwargs):
         self.store[key] = value.encode() if isinstance(value, str) else value

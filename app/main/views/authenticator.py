@@ -2,6 +2,7 @@ from flask import session
 
 from app.models.user import User
 from app.pending_password_reset import (
+    apply_pending_password_reset,
     clear_pending_password_reset,
     take_pending_password_reset,
 )
@@ -19,7 +20,7 @@ class Authenticator:
         session["current_session_id"] = self.user.current_session_id
 
         if pending_password_reset:
-            self.user.update_password(pending_password_reset["password"], pending_password_reset["login_data"])
+            apply_pending_password_reset(self.user, pending_password_reset)
 
         self.user.activate()
         self.user.login()

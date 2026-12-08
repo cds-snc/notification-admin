@@ -33,10 +33,23 @@ def _discard(key):
     redis_client.delete(_redis_key(key))
 
 
+def _get_and_delete(redis_key):
+    if not redis_client.active:
+        return None
+    # one transaction, so concurrent requests can't both read the record before it is deleted
+    try:
+        pipe = redis_client.redis_store.pipeline()
+        pipe.get(redis_key)
+        pipe.delete(redis_key)
+        ciphertext, _ = pipe.execute()
+    except Exception:
+        current_app.logger.exception("Failed to read pending password reset from Redis")
+        return None
+    return ciphertext
+
+
 def _pop(key, user_id):
-    redis_key = _redis_key(key)
-    ciphertext = redis_client.get(redis_key)
-    redis_client.delete(redis_key)
+    ciphertext = _get_and_delete(_redis_key(key))
     if ciphertext is None:
         return None
     try:
@@ -78,6 +91,16 @@ def take_pending_password_reset(user_id):
     if data is None:
         raise PendingPasswordResetExpired()
     return data
+
+
+def apply_pending_password_reset(user, pending_password_reset):
+    try:
+        user.update_password(pending_password_reset["password"], pending_password_reset["login_data"])
+    except Exception:
+        # The pending record is already consumed, so end the sign-in. Otherwise a retry would log the user
+        # in without changing their password.
+        session.pop("user_details", None)
+        raise
 
 
 def clear_pending_password_reset():
