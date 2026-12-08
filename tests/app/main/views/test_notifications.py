@@ -43,6 +43,8 @@ def create_notification(*args, **kwargs):
 def test_notification_preview_uses_sent_template_branding(
     app_, client_request, mocker, service_one, fake_uuid, embedded_branding, footer_type
 ):
+    service_one["default_header_type"] = "custom"
+    service_one["default_header_email_branding_id"] = "new-default-logo"
     notification = create_notification_without_branding(template_type="email", content="Sent body ((name))")
     notification["template"]["version"] = 3
     branding = {
@@ -57,15 +59,16 @@ def test_notification_preview_uses_sent_template_branding(
         "app.service_api_client.get_service_template",
         return_value={"data": {**branding, "content": "Different body"}},
     )
-    mocker.patch(
+    get_email_branding = mocker.patch(
         "app.email_branding.email_branding_client.get_email_branding",
-        return_value=create_email_branding("sent-logo"),
+        side_effect=lambda branding_id: create_email_branding(branding_id, {"logo": f"{branding_id}.png"}),
     )
 
     with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
         page = client_request.get("main.view_notification", service_id=service_one["id"], notification_id=fake_uuid)
 
-    assert page.find("img", alt="Alt text english / Alt text french")["src"] == (f"https://{get_logo_cdn_domain()}/example.png")
+    assert page.find("img", alt="Alt text english / Alt text french")["src"] == (f"https://{get_logo_cdn_domain()}/sent-logo.png")
+    get_email_branding.assert_called_once_with("sent-logo")
     images = [image["src"] for image in page.select(".email-message-body img")]
     assert (email_asset_urls(get_logo_cdn_domain())["canada-logo.png"] in images) is (footer_type == "wordmark")
     assert "Sent body Jo" in page.text
