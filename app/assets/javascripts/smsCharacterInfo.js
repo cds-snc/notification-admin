@@ -147,7 +147,6 @@
   var maxDailySendValue = document.getElementById("sms-max-daily-send-value");
   var maxDailySendLabel = document.getElementById("sms-max-daily-send-label");
   var dailyLimitValue = document.getElementById("sms-daily-limit-value");
-  var dataRatesNotice = document.getElementById("data_rates_notice");
   // Shortening suggestions DOM references (commented out — preserved for future use)
   // var shortenSection = document.getElementById("sms-shorten-suggestions");
   // var shortenList = document.getElementById("sms-shorten-list");
@@ -392,21 +391,10 @@
   }
   */
 
-  /**
-   * The selected data rates notice is appended to the content when saved,
-   * so it counts toward characters and parts.
-   */
-  function getDataRatesNoticeSuffix() {
-    if (!dataRatesNotice) return "";
-    var option = dataRatesNotice.options[dataRatesNotice.selectedIndex];
-    var noticeText = option ? option.getAttribute("data-notice-text") : "";
-    return noticeText ? "\n\n" + noticeText : "";
-  }
-
   // ── Main update function ────────────────────────────────────────────────
 
   function update() {
-    var content = (textarea.value || "").trimEnd() + getDataRatesNoticeSuffix();
+    var content = textarea.value || "";
     var fullText = buildFullText(content);
     var isUnicode = hasUnicodeChars(fullText);
     var characterUnits = countCharacterUnits(fullText, isUnicode);
@@ -439,9 +427,6 @@
   // "change" event rather than real keystroke "input" events, so listen to both.
   textarea.addEventListener("input", debouncedUpdate);
   textarea.addEventListener("change", debouncedUpdate);
-  if (dataRatesNotice) {
-    dataRatesNotice.addEventListener("change", debouncedUpdate);
-  }
 
   // Run once on page load to show initial state
   update();
