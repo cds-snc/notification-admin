@@ -481,38 +481,22 @@ def test_new_invited_user_verifies_and_added_to_service(
     assert page.find("h1").text == "Dashboard"
 
 
-def test_existing_user_accepts_and_sets_email_auth(
-    client_request,
-    api_user_active,
-    service_one,
-    sample_invite,
-    mock_get_unknown_user_by_email,
-    mock_get_users_by_service,
-    mock_accept_invite,
-    mock_update_user_attribute,
-    mock_add_user_to_service,
-    mocker,
-):
-    sample_invite["email_address"] = api_user_active["email_address"]
-
-    service_one["permissions"].append("email_auth")
-    sample_invite["auth_type"] = "email_auth"
-    mocker.patch("app.invite_api_client.check_token", return_value=sample_invite)
-
-    client_request.get(
-        "main.accept_invite",
-        token="thisisnotarealtoken",
-        _expected_status=302,
-        _expected_redirect=url_for("main.service_dashboard", service_id=service_one["id"]),
-    )
-
-    mock_get_unknown_user_by_email.assert_called_once_with("test@user.canada.ca")
-    mock_add_user_to_service.assert_called_once_with(ANY, USER_ONE_ID, ANY, ANY)
-
-
-def test_existing_email_auth_user_without_phone_cannot_set_sms_auth(
-    app_,
-    client_request,
+@pytest.mark.parametrize(
+    "user_auth_type, invite_auth_type",
+    [
+        # stale invites: the user upgraded their login method after the invite was sent
+        ("security_key_auth", "email_auth"),
+        ("security_key_auth", "sms_auth"),
+        ("sms_auth", "email_auth"),
+        # invites that would otherwise switch the user to another method
+        ("email_auth", "sms_auth"),
+        ("email_auth", "security_key_auth"),
+    ],
+)
+@pytest.mark.parametrize("platform_admin", [False, True])
+@pytest.mark.parametrize("signed_in", [False, True])
+def test_existing_user_accepting_invite_does_not_change_auth_type(
+    client,
     api_user_active,
     service_one,
     sample_invite,
@@ -521,52 +505,48 @@ def test_existing_email_auth_user_without_phone_cannot_set_sms_auth(
     mock_update_user_attribute,
     mock_add_user_to_service,
     mocker,
+    user_auth_type,
+    invite_auth_type,
+    platform_admin,
+    signed_in,
 ):
-    sample_invite["email_address"] = api_user_active["email_address"]
-
+    existing_user = api_user_active
+    existing_user["id"] = USER_ONE_ID
+    existing_user["auth_type"] = user_auth_type
+    existing_user["platform_admin"] = platform_admin
+    existing_user["mobile_number"] = "6502532222"
     service_one["permissions"].append("email_auth")
+    sample_invite["email_address"] = existing_user["email_address"]
+    sample_invite["auth_type"] = invite_auth_type
 
-    api_user_active["auth_type"] = "email_auth"
-    api_user_active["mobile_number"] = None
-    sample_invite["auth_type"] = "sms_auth"
-
-    mocker.patch("app.user_api_client.get_user_by_email", return_value=api_user_active)
     mocker.patch("app.invite_api_client.check_token", return_value=sample_invite)
+    mocker.patch("app.user_api_client.get_user_by_email", return_value=existing_user)
+    mocker.patch("app.service_api_client.get_service", return_value={"data": service_one})
+    if signed_in:
+        client.login(existing_user, mocker, service_one)
 
-    client_request.get(
-        "main.accept_invite",
-        token="thisisnotarealtoken",
-        _expected_status=302,
-        _expected_redirect=url_for("main.service_dashboard", service_id=service_one["id"]),
-    )
+    response = client.get(url_for("main.accept_invite", token="thisisnotarealtoken"))
 
-    assert not mock_update_user_attribute.called
+    assert response.status_code == 302
+    assert response.location == url_for("main.service_dashboard", service_id=service_one["id"])
+    mock_accept_invite.assert_called_once_with(service_one["id"], sample_invite["id"])
+    mock_add_user_to_service.assert_called_once_with(service_one["id"], existing_user["id"], ANY, ANY)
+    mock_update_user_attribute.assert_not_called()
 
 
-def test_existing_email_auth_user_with_phone_can_set_sms_auth(
-    client_request,
-    api_user_active,
-    service_one,
-    sample_invite,
-    mock_get_users_by_service,
+def test_head_request_to_invite_link_does_not_accept_invite_or_change_user(
+    client,
+    mock_check_invite_token,
     mock_get_unknown_user_by_email,
     mock_accept_invite,
     mock_update_user_attribute,
     mock_add_user_to_service,
-    mocker,
 ):
-    sample_invite["email_address"] = api_user_active["email_address"]
-    service_one["permissions"].append("email_auth")
-    sample_invite["auth_type"] = "sms_auth"
+    response = client.head(url_for("main.accept_invite", token="thisisnotarealtoken"))
 
-    mocker.patch("app.invite_api_client.check_token", return_value=sample_invite)
-
-    client_request.get(
-        "main.accept_invite",
-        token="thisisnotarealtoken",
-        _expected_status=302,
-        _expected_redirect=url_for("main.service_dashboard", service_id=service_one["id"]),
-    )
-
-    mock_get_unknown_user_by_email.assert_called_once_with(sample_invite["email_address"])
-    mock_add_user_to_service.assert_called_once_with(ANY, USER_ONE_ID, ANY, ANY)
+    assert response.status_code == 200
+    mock_check_invite_token.assert_not_called()
+    mock_get_unknown_user_by_email.assert_not_called()
+    mock_accept_invite.assert_not_called()
+    mock_add_user_to_service.assert_not_called()
+    mock_update_user_attribute.assert_not_called()
