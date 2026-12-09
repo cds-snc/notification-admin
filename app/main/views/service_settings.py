@@ -29,6 +29,7 @@ from app import (
     service_api_client,
     user_api_client,
 )
+from app.email_branding import header_choices_and_brandings, header_preview_choices, header_selection
 from app.main import main
 from app.main.forms import (
     ChangeEmailFromServiceForm,
@@ -51,6 +52,7 @@ from app.main.forms import (
     ServiceDataRetentionEditForm,
     ServiceDataRetentionForm,
     ServiceEditInboundNumberForm,
+    ServiceHeaderForm,
     ServiceInboundNumberForm,
     ServiceLetterContactBlockForm,
     ServiceOnOffSettingForm,
@@ -1373,6 +1375,32 @@ def link_service_to_organisation(service_id):
         has_organisations=all_organisations,
         form=form,
         search_form=SearchByNameForm(),
+    )
+
+
+@main.route("/services/<service_id>/header", methods=["GET", "POST"])
+@user_has_permissions("manage_service")
+def service_header_settings(service_id):
+    if not current_app.config["FF_TEMPLATE_EMAIL_BRANDING"]:
+        abort(404)
+    selection = str(current_service.default_header_email_branding_id or current_service.default_header_type)
+    form = ServiceHeaderForm()
+    choices, brandings = header_choices_and_brandings(current_service)
+    form.header.choices = choices
+    if form.validate_on_submit():
+        header = header_selection(form.header.data)
+        current_service.update(
+            default_header_type=header["header_type"],
+            default_header_email_branding_id=header["header_email_branding_id"],
+        )
+        flash(_("Setting updated"), "default_with_tick")
+        return redirect(url_for(".service_header_settings", service_id=service_id))
+
+    return render_template(
+        "views/service-settings/branding/header-settings.html",
+        form=form,
+        choices=header_preview_choices(form.header.choices, get_logo_cdn_domain(), brandings),
+        current_header=selection,
     )
 
 
