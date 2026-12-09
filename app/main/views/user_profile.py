@@ -498,9 +498,6 @@ def user_profile_validate_security_keys():
     resp = user_api_client.validate_security_keys(user_id, data["credential"])
     user = User.from_id(user_id)
 
-    if "password" in session.get("user_details", {}):
-        user.update_password(session["user_details"]["password"])
-
     # the user will have a new current_session_id set by the API - store it in the cookie for future requests
     session["current_session_id"] = user.current_session_id
     user.login()

@@ -10,12 +10,21 @@ from app.main.views.authenticator import Authenticator
 from app.tou import EVENTS_KEY
 from app.utils import is_safe_redirect_url, redirect_to_sign_in
 
+# Session keys (inside session["user_details"]) for a password reset that is waiting on 2FA.
+# Users pass 2FA before they enter a new password, so the new password never has to be stored.
+PASSWORD_RESET_TOKEN = "password_reset_token"
+PASSWORD_RESET_TWO_FACTOR_PASSED = "password_reset_two_factor_passed"
+
 
 @main.route("/two-factor-email-sent", methods=["GET", "POST"])
 @redirect_to_sign_in
 def two_factor_email_sent():
     if current_user.is_authenticated:
         return redirect_when_logged_in(user=current_user, platform_admin=current_user.platform_admin)
+
+    if PASSWORD_RESET_TOKEN in session["user_details"]:
+        # password resets for these users are checked by text message, not by an email code
+        return redirect(url_for("main.two_factor_sms_sent"))
 
     user_id = session["user_details"]["id"]
 
@@ -50,6 +59,11 @@ def two_factor_sms_sent():
     form = TwoFactorForm(_check_code)
 
     if form.validate_on_submit():
+        password_reset_token = session["user_details"].get(PASSWORD_RESET_TOKEN)
+        if password_reset_token:
+            # don't sign in yet: send the user back to choose their new password
+            session["user_details"] = {**session["user_details"], PASSWORD_RESET_TWO_FACTOR_PASSED: True}
+            return redirect(url_for("main.new_password", token=password_reset_token))
         return log_in_user(user_id)
 
     return render_template("views/two-factor-sms.html", form=form)

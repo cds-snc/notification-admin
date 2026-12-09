@@ -432,13 +432,13 @@ def test_validate_security_key_redirects_anonymous_user_to_sign_in(client, mocke
     mock_validate.assert_not_called()
 
 
-@pytest.mark.parametrize("password_changed", [True, False])
+@pytest.mark.parametrize("signing_in", [True, False])
 def test_validate_security_key(
     client_request,
     api_nongov_user_active,
     mocker,
     fake_uuid,
-    password_changed,
+    signing_in,
 ):
     mock_login = mocker.patch("app.models.user.User.login")
     mock_validate = mocker.patch("app.user_api_client.validate_security_keys", return_value={"status": "OK"})
@@ -453,12 +453,9 @@ def test_validate_security_key(
         "type": "public-key",
     }
 
-    if password_changed:
+    if signing_in:
         with client_request.session_transaction() as session:
-            session["user_details"] = {
-                "id": new_user["id"],
-                "password": "somepassword",
-            }
+            session["user_details"] = {"id": new_user["id"]}
 
     resp = client_request.logged_in_client.post(
         url_for("main.user_profile_validate_security_keys"),
@@ -472,10 +469,7 @@ def test_validate_security_key(
 
     assert mock_validate.called
     assert mock_login.called
-    if password_changed:
-        mock_change_password.assert_called_once_with("somepassword")
-    else:
-        mock_change_password.assert_not_called()
+    mock_change_password.assert_not_called()
 
 
 def test_non_gov_user_cannot_see_change_email_link(
