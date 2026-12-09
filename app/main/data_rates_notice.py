@@ -27,37 +27,22 @@ DATA_RATES_NOTICE_LANGUAGES = {
 DATA_RATES_NOTICE_SEPARATOR = "\n\n"
 
 # Phones also turn bare domains such as "example.com" into links. To avoid flagging typos like
-# "Hello.World", only these endings and 2-letter (country code) endings count as a domain.
+# "Hello.World", only these endings count as a domain. Subdomains are matched too, so "ca" covers
+# Government of Canada and provincial domains such as "forms.gc.ca" and "quebec.qc.ca".
 LINK_TLDS = (
+    "ca",
     "com",
     "org",
     "net",
-    "edu",
-    "gov",
-    "mil",
-    "int",
-    "info",
-    "biz",
     "app",
     "dev",
-    "online",
-    "site",
     "xyz",
-    "shop",
-    "store",
-    "tech",
-    "cloud",
-    "page",
-    "link",
-    "live",
-    "news",
-    "blog",
 )
 _DOMAIN_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 LINK_REGEX = re.compile(
     r"https?://\S"
     # A bare domain that is not part of an email address, a longer word or a longer domain
-    rf"|(?<![\w@.-])(?:{_DOMAIN_LABEL}\.)+(?:{'|'.join(LINK_TLDS)}|[a-z]{{2}})(?![\w-])",
+    rf"|(?<![\w@.-])(?:{_DOMAIN_LABEL}\.)+(?:{'|'.join(LINK_TLDS)})(?![\w-])",
     re.IGNORECASE,
 )
 

@@ -12,6 +12,7 @@ from app.main.data_rates_notice import contains_link
         "Visit WWW.EXAMPLE.COM.",
         "See canada.ca/en/services for details",
         "Apply at (forms.gc.ca)",
+        "Visit travel.gc.ca or quebec.qc.ca",
         "Check status.example.org, then reply",
         "Book at my-clinic.health.ca:8443/book",
         "Download the app at notify.dev",
@@ -33,6 +34,7 @@ def test_contains_link(content):
         "Version 1.5 costs $2.99",
         "Open report.pdf",
         "Your code is ABC.DEF123",
+        "Please.do reply",
     ],
 )
 def test_does_not_contain_link(content):
