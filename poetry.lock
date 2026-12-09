@@ -1706,7 +1706,7 @@ werkzeug = "3.1.6"
 [package.source]
 type = "git"
 url = "https://github.com/cds-snc/notification-utils.git"
-reference = "977750ba3f48daf1a16328a283923f7b449fdf63"
+reference = "54.3.3"
 resolved_reference = "977750ba3f48daf1a16328a283923f7b449fdf63"
 
 [[package]]
@@ -2979,4 +2979,4 @@ testing = ["coverage (>=5.0.3)", "zope.event", "zope.testing"]
 [metadata]
 lock-version = "2.0"
 python-versions = "~3.12.7"
-content-hash = "ddf8a61a18e80df8868e56ebef8ae18c3c0c65f38eaa1116bc6641f9ef63ef6f"
+content-hash = "83e9295d587753d80faea20488bf97785ed76aa390455b7a1fbf8fb365cebbdd"

@@ -40,8 +40,8 @@ gunicorn = "22.0.0"
 # Putting upgrade on hold due to v1.0.0 using sha512 instead of sha1 by default
 itsdangerous = "2.2.0"  # pyup: <1.0.0
 notifications-python-client = "12.1.0"
-# Pin the safe_https release commit until a 54.3.3 tag is published.
-notifications-utils = { git = "https://github.com/cds-snc/notification-utils.git", rev = "977750ba3f48daf1a16328a283923f7b449fdf63" }
+# Use the published safe_https release tag.
+notifications-utils = { git = "https://github.com/cds-snc/notification-utils.git", tag = "54.3.3" }
 pwnedpasswords = "2.0.0"
 pyexcel = "0.7.6"
 pyexcel-io = "0.6.8"
