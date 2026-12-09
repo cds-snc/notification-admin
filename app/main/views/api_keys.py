@@ -216,9 +216,11 @@ def delivery_status_callback(service_id):
     )
 
     if form.validate_on_submit():
+        # As part of the validation, we ping their callback URL to check if it's up and set the response time in g
         response_time = "{:.2f}".format(g.callback_response_time)
         url_hostname = form.url.data.split("https://")[1]
 
+        # Update existing callback
         if delivery_status_callback and form.url.data:
             if delivery_status_callback.get("url") != form.url.data or form.bearer_token.data != dummy_bearer_token:
                 try:
@@ -243,6 +245,7 @@ def delivery_status_callback(service_id):
                         form=form,
                     )
 
+            # If the user is just testing their URL, don't send them back to the API Integration page
             if request.form.get("button_pressed") == "test_response_time" and g.callback_response_time >= 1:
                 flash(
                     _l("The service {} took longer than 1 second to respond.").format(
@@ -304,6 +307,9 @@ def delivery_status_callback(service_id):
             return redirect(url_for(back_link, service_id=service_id))
 
         else:
+            # If no callback is set up and the user chooses to continue
+            # having no callback (ie both fields empty) then there’s
+            # nothing for us to do here
             pass
 
         if request.form.get("button_pressed") == "test_response_time" and g.callback_response_time >= 1:
@@ -367,6 +373,7 @@ def received_text_messages_callback(service_id):
     url_hint_txt = _l("Must start with https://")
 
     if form.validate_on_submit():
+        # As part of the ValidCallbackUrl validation, we ping their callback URL to check if it's up and set the response time in g
         response_time = "{:.2f}".format(g.callback_response_time)
         url_hostname = form.url.data.split("https://")[1]
 
@@ -393,6 +400,7 @@ def received_text_messages_callback(service_id):
                         hint_text=url_hint_txt,
                     )
 
+                # If the user is just testing their URL, don't send them back to the API Integration page
                 if request.form.get("button_pressed") == "test_response_time" and g.callback_response_time >= 1:
                     flash(
                         _l("The service {} took longer than 1 second to respond.").format(
