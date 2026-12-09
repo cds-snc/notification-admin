@@ -392,7 +392,8 @@ def test_can_create_email_template_with_parent_folder(
         _data=data,
         _expected_redirect=url_for("main.view_template", service_id=SERVICE_ONE_ID, template_id=fake_uuid),
     )
-    mock_create_service_template.assert_called_once_with(
+    mock_create_service_template.assert_called_once()
+    assert mock_create_service_template.call_args.args == (
         data["name"],
         data["template_type"],
         data["template_content"],
@@ -401,8 +402,8 @@ def test_can_create_email_template_with_parent_folder(
         None,
         data["parent_folder_id"],
         data["template_category_id"],
-        use_custom_unsubscribe_url=False,
     )
+    assert mock_create_service_template.call_args.kwargs["use_custom_unsubscribe_url"] is False
 
 
 def test_get_manage_folder_page(

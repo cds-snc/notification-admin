@@ -47,6 +47,7 @@ from tests.conftest import (
     create_active_caseworking_user,
     create_active_user_view_permissions,
     create_email_branding,
+    create_email_brandings,
     create_email_template,
     create_letter_contact_block,
     create_letter_template,
@@ -60,6 +61,350 @@ from tests.conftest import (
 )
 
 DEFAULT_PROCESS_TYPE = TemplateProcessTypes.BULK.value
+
+
+@pytest.mark.parametrize("header_type, branding_id", [("gc_fr", None), ("custom", "1")])
+def test_email_content_editor_does_not_show_branding_controls(
+    app_, client_request, service_one, mock_get_template_categories, mock_get_all_email_branding, header_type, branding_id
+):
+    service_one["organisation"] = "organisation-id"
+    service_one.update(default_header_type=header_type, default_header_email_branding_id=branding_id)
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(".add_service_template", service_id=SERVICE_ONE_ID, template_type="email")
+
+    assert not page.select('[name="header"], [name="email_header"], [name="footer_type"]')
+
+
+@pytest.mark.parametrize("preview", [False, True])
+@pytest.mark.parametrize("from_sample", [False, True])
+def test_create_email_template_saves_branding_through_preview(
+    app_,
+    client_request,
+    mock_get_template_categories,
+    mock_get_all_email_branding,
+    mock_create_service_template,
+    mocker,
+    preview,
+    from_sample,
+    sample_email_id,
+    mock_create_temporary_sample_template,
+    service_one,
+):
+    service_one.update(default_header_type="gc_fr", default_header_email_branding_id=None)
+    preview_store = mocker.patch("app.main.views.templates.set_preview_data")
+    route_args = {"service_id": SERVICE_ONE_ID, "template_type": "email"}
+    if from_sample:
+        route_args["template_id"] = sample_email_id
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        client_request.post(
+            ".create_from_sample_template" if from_sample else ".add_service_template",
+            **route_args,
+            _data={
+                "name": "New email",
+                "subject": "Subject",
+                "template_content": "Body",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+                "process_type": TC_PRIORITY_VALUE,
+                "button_pressed": "preview" if preview else "save",
+            },
+        )
+        if preview:
+            saved = preview_store.call_args.args[0]
+            assert saved["header_type"] == "gc_fr"
+            mocker.patch("app.main.views.templates.get_preview_data", return_value=saved)
+            preview_args = {"sample_template_id": sample_email_id} if from_sample else {}
+            client_request.post(
+                ".preview_template_sample" if from_sample else ".preview_template",
+                service_id=SERVICE_ONE_ID,
+                _data={"button_pressed": "save"},
+                **preview_args,
+            )
+    payload = mock_create_service_template.call_args.kwargs
+    assert payload["header_type"] == "gc_fr"
+    assert payload["header_email_branding_id"] is None
+    assert payload["footer_type"] == "wordmark"
+
+
+@pytest.mark.parametrize("preview", [False, True])
+@pytest.mark.parametrize("header, footer", [("gc_fr", "none"), ("none", "wordmark"), ("1", "none")])
+def test_edit_email_template_preserves_branding(
+    app_,
+    client_request,
+    service_one,
+    mock_get_service_email_template,
+    mock_update_service_template,
+    mock_get_template_categories,
+    mock_get_all_email_branding,
+    mock_get_email_branding,
+    fake_uuid,
+    header,
+    footer,
+    mocker,
+    preview,
+):
+    service_one["organisation"] = "organisation-id"
+    response = mock_get_service_email_template.side_effect(SERVICE_ONE_ID, fake_uuid)
+    response["data"].update(
+        header_type="custom" if header == "1" else header,
+        header_email_branding_id="1" if header == "1" else None,
+        footer_type=footer,
+    )
+    mock_get_service_email_template.side_effect = None
+    mock_get_service_email_template.return_value = response
+    preview_store = mocker.patch("app.main.views.templates.set_preview_data")
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        client_request.post(
+            ".edit_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _data={
+                "name": "Email",
+                "subject": "Subject",
+                "template_content": "Body",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+                "process_type": DEFAULT_PROCESS_TYPE,
+                "button_pressed": "preview" if preview else "save",
+            },
+        )
+        if preview:
+            saved = preview_store.call_args.args[0]
+            mocker.patch("app.main.views.templates.get_preview_data", return_value=saved)
+            page = client_request.get(".edit_service_template", service_id=SERVICE_ONE_ID, template_id=fake_uuid)
+            assert not page.select('[name="header"], [name="email_header"], [name="footer_type"]')
+            assert saved["header_type"] == ("custom" if header == "1" else header)
+            assert saved["footer_type"] == footer
+            client_request.post(
+                ".preview_template", service_id=SERVICE_ONE_ID, template_id=fake_uuid, _data={"button_pressed": "save"}
+            )
+
+    payload = mock_update_service_template.call_args.kwargs
+    if preview:
+        assert payload["header_type"] == ("custom" if header == "1" else header)
+        assert payload["header_email_branding_id"] == ("1" if header == "1" else None)
+        assert payload["footer_type"] == footer
+    else:
+        assert not {"header_type", "header_email_branding_id", "footer_type"} & payload.keys()
+
+
+def test_edit_template_preserves_assigned_legacy_header(
+    app_,
+    client_request,
+    mock_get_service_email_template,
+    mock_get_template_categories,
+    mock_get_all_email_branding,
+    mock_get_email_branding,
+    fake_uuid,
+):
+    response = mock_get_service_email_template.side_effect(SERVICE_ONE_ID, fake_uuid)
+    response["data"].update(header_type="custom", header_email_branding_id="legacy-logo", footer_type="none")
+    mock_get_service_email_template.side_effect = None
+    mock_get_service_email_template.return_value = response
+    mock_get_email_branding.side_effect = None
+    mock_get_email_branding.return_value = create_email_branding("legacy-logo")
+
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(".edit_template_branding", service_id=SERVICE_ONE_ID, template_id=fake_uuid)
+    assert page.select_one('select[name="header"] option:checked')["value"] == "legacy-logo"
+    assert page.select_one('input[name="footer_type"][checked]')["value"] == "none"
+
+
+@pytest.mark.parametrize("header, footer", [("unavailable-logo", "wordmark"), ("gc_en", "invalid"), ("", "wordmark")])
+def test_template_branding_rejects_invalid_selections(
+    app_, client_request, mock_get_service_email_template, mocker, header, footer
+):
+    update = mocker.patch("app.service_api_client.update_service_template_branding")
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        client_request.post(
+            ".edit_template_branding",
+            service_id=SERVICE_ONE_ID,
+            template_id=TEMPLATE_ONE_ID,
+            _data={"header": header, "footer_type": footer},
+            _expected_status=200,
+        )
+    update.assert_not_called()
+
+
+def test_copy_email_template_uses_destination_branding(
+    app_,
+    client_request,
+    service_one,
+    active_user_with_permission_to_two_services,
+    mock_get_service_templates,
+    mock_get_service_email_template,
+    mock_get_template_categories,
+    mock_get_non_empty_organisations_and_services_for_user,
+    mock_create_service_template,
+):
+    service_one.update(default_header_type="gc_fr", default_header_email_branding_id=None)
+    response = mock_get_service_email_template.side_effect(SERVICE_TWO_ID, TEMPLATE_ONE_ID)
+    response["data"].update(header_type="custom", header_email_branding_id="source-only-logo", footer_type="none")
+    mock_get_service_email_template.side_effect = None
+    mock_get_service_email_template.return_value = response
+    client_request.login(active_user_with_permission_to_two_services)
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(
+            ".copy_template", service_id=SERVICE_ONE_ID, template_id=TEMPLATE_ONE_ID, from_service=SERVICE_TWO_ID
+        )
+        assert not page.select('[name="header"], [name="email_header"], [name="footer_type"]')
+        client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="email",
+            _data={
+                "name": "Copied email",
+                "subject": "Subject",
+                "template_content": "Body",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+                "process_type": TC_PRIORITY_VALUE,
+            },
+        )
+    payload = mock_create_service_template.call_args.kwargs
+    assert payload["header_type"] == "gc_fr"
+    assert payload["header_email_branding_id"] is None
+    assert payload["footer_type"] == "wordmark"
+
+
+@pytest.mark.parametrize("header", ["gc_en", "gc_fr", "none", "1"])
+@pytest.mark.parametrize("footer", ["wordmark", "none"])
+def test_template_branding_editor_saves_selections(
+    app_, client_request, service_one, mock_get_service_email_template, mock_get_all_email_branding, mocker, header, footer
+):
+    service_one["organisation"] = "organisation-id"
+    update = mocker.patch("app.service_api_client.update_service_template_branding")
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        client_request.post(
+            ".edit_template_branding",
+            service_id=SERVICE_ONE_ID,
+            template_id=TEMPLATE_ONE_ID,
+            _data={"header": header, "footer_type": footer},
+            _expected_redirect=url_for(".view_template", service_id=SERVICE_ONE_ID, template_id=TEMPLATE_ONE_ID),
+        )
+    update.assert_called_once_with(
+        SERVICE_ONE_ID,
+        TEMPLATE_ONE_ID,
+        header_type="custom" if header == "1" else header,
+        header_email_branding_id="1" if header == "1" else None,
+        footer_type=footer,
+    )
+
+
+@pytest.mark.parametrize("header_type, branding_id", [("gc_fr", None), ("custom", "1"), ("none", None), (None, None)])
+def test_template_branding_editor_shows_saved_selections(
+    app_, client_request, mock_get_service_email_template, mock_get_email_branding, fake_uuid, header_type, branding_id
+):
+    response = mock_get_service_email_template.side_effect(SERVICE_ONE_ID, fake_uuid)
+    response["data"].update(header_type=header_type, header_email_branding_id=branding_id, footer_type="none")
+    mock_get_service_email_template.side_effect = None
+    mock_get_service_email_template.return_value = response
+    mock_get_email_branding.side_effect = None
+    mock_get_email_branding.return_value = create_email_branding(branding_id)
+
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(".edit_template_branding", service_id=SERVICE_ONE_ID, template_id=fake_uuid)
+
+    selected_header = branding_id or header_type or "gc_en"
+    assert page.select_one('select[name="header"] option[selected]')["value"] == selected_header
+    assert page.select_one('input[name="footer_type"][checked]')["value"] == "none"
+    shown_header = [p for p in page.select("[data-header-preview]") if not p.has_attr("hidden")]
+    shown_footer = [p for p in page.select("[data-footer-preview]") if not p.has_attr("hidden")]
+    assert [preview["data-header-preview"] for preview in shown_header] == [selected_header]
+    assert [preview["data-footer-preview"] for preview in shown_footer] == ["none"]
+    service_header_link = page.select_one(f'a[href="/services/{SERVICE_ONE_ID}/header"]')
+    assert service_header_link.get_text(strip=True) == "Change headers for service"
+    assert page.select_one(".page-footer button").get_text(strip=True) == "Save"
+    assert "Email subject" not in page.text
+    assert "Your message content will appear here." not in page.text
+    assert "The Federal Identity Program (FIP)" in page.text
+
+
+@pytest.mark.parametrize("logos", [2, 4])
+def test_template_branding_editor_uses_select_for_headers(
+    app_, client_request, service_one, mock_get_service_email_template, mocker, logos
+):
+    service_one["organisation"] = "organisation-id"
+    mocker.patch(
+        "app.notify_client.email_branding_client.email_branding_client.get_all_email_branding",
+        return_value=create_email_brandings(logos),
+    )
+    mocker.patch(
+        "app.notify_client.email_branding_client.email_branding_client.get_email_branding",
+        return_value=create_email_branding("1"),
+    )
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(".edit_template_branding", service_id=SERVICE_ONE_ID, template_id=TEMPLATE_ONE_ID)
+    assert page.select('select[name="header"]')
+    assert not page.select('input[name="header"]')
+
+
+@pytest.mark.parametrize("template_type, archived", [("sms", False), ("email", True)])
+def test_template_branding_editor_is_unavailable_for_template_type_or_archive(
+    app_, client_request, mock_get_service_email_template, template_type, archived
+):
+    response = mock_get_service_email_template.side_effect(SERVICE_ONE_ID, TEMPLATE_ONE_ID)
+    response["data"].update(template_type=template_type, archived=archived)
+    mock_get_service_email_template.side_effect = None
+    mock_get_service_email_template.return_value = response
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        client_request.get(
+            ".edit_template_branding",
+            service_id=SERVICE_ONE_ID,
+            template_id=TEMPLATE_ONE_ID,
+            _expected_status=404,
+            _test_page_title=False,
+        )
+
+
+# TODO: Remove this test when FF_TEMPLATE_EMAIL_BRANDING is removed
+def test_template_branding_editor_is_unavailable_when_flag_disabled_REMOVE_FF(
+    app_, client_request, mock_get_service_email_template
+):
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", False):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        client_request.get(
+            ".edit_template_branding",
+            service_id=SERVICE_ONE_ID,
+            template_id=TEMPLATE_ONE_ID,
+            _expected_status=404,
+            _test_page_title=False,
+        )
+
+
+# TODO: Remove this test when FF_TEMPLATE_EMAIL_BRANDING is removed
+def test_template_branding_link_is_hidden_when_flag_disabled_REMOVE_FF(
+    app_, client_request, mock_get_service_email_template, mock_get_limit_stats
+):
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", False):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(
+            ".view_template", service_id=SERVICE_ONE_ID, template_id=TEMPLATE_ONE_ID, _test_page_title=False
+        )
+
+    assert not page.select_one('[data-testid="edit-template-branding"]')
+
+
+def test_template_branding_link_is_below_email_preview(
+    app_, client_request, mock_get_service_email_template, mock_get_limit_stats
+):
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(
+            ".view_template", service_id=SERVICE_ONE_ID, template_id=TEMPLATE_ONE_ID, _test_page_title=False
+        )
+
+    link = page.select_one('[data-testid="edit-template-branding"]')
+    assert link["href"] == url_for(".edit_template_branding", service_id=SERVICE_ONE_ID, template_id=TEMPLATE_ONE_ID)
+    assert page.select_one(".email-message").find_next("a", attrs={"data-testid": "edit-template-branding"}) == link
+
+
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_template_branding_requires_manage_templates(app_, client_request, mock_get_service_email_template, method):
+    client_request.login(create_active_user_view_permissions())
+    kwargs = {"_test_page_title": False} if method == "get" else {}
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        getattr(client_request, method)(
+            ".edit_template_branding",
+            service_id=SERVICE_ONE_ID,
+            template_id=TEMPLATE_ONE_ID,
+            _expected_status=403,
+            **kwargs,
+        )
 
 
 @pytest.fixture
@@ -4351,7 +4696,8 @@ class TestOneClickUnsubscribe:
             _follow_redirects=True,
         )
 
-        mock_create_service_template.assert_called_once_with(
+        mock_create_service_template.assert_called_once()
+        assert mock_create_service_template.call_args.args == (
             "My email template",
             "email",
             "Body with ((unsubscribe_url))",
@@ -4360,8 +4706,8 @@ class TestOneClickUnsubscribe:
             None,
             None,
             TESTING_TEMPLATE_CATEGORY,
-            use_custom_unsubscribe_url=True,
         )
+        assert mock_create_service_template.call_args.kwargs["use_custom_unsubscribe_url"] is True
 
     def test_edit_email_template_with_use_custom_unsubscribe_url_checked(
         self,
