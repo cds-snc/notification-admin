@@ -55,10 +55,13 @@ test-requirements:
 	poetry check --lock
 
 .PHONY: use-remote-utils
-use-remote-utils: ## Revert notifications-utils to the git tag pinned in poetry.lock
+use-remote-utils: ## Use notifications-utils from poetry.lock, or a pushed branch (usage: make use-remote-utils [BRANCH=my-branch])
+ifdef BRANCH
+	poetry run python -m pip install --no-deps --force-reinstall "git+https://github.com/cds-snc/notifier-utils.git@$(BRANCH)"
+else
 	poetry run python -m pip uninstall -y notifications-utils
 	poetry install
-	@poetry run python -c "import notifications_utils; print('notifications_utils ->', notifications_utils.__file__)"
+endif
 
 .PHONY: coverage
 coverage: venv ## Create coverage report
