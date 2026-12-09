@@ -27,39 +27,41 @@
   ) }}
 
     {% if from_page is defined and from_page == 'view_sample_template' %}
-    <details>
-      <summary>{{ _('How to use sample template') }}</summary>
-      <div class="details-body">
-        <li>{{ _("Replace sample content with your own content. For example, replace -Add description of appointment- with your content.") }}</li>
-        <li>{{ _("Give full name and acronym at first mention of your agency or department.") }}</li>
-        <li>{{ _("Delete any sample content that you do not need. <b>We recommend keeping messages short and to the point.</b>") }}</li>
-        <li>{{ _("If adding more content, use simple words, inclusive language and short sentences. For more on plain language, visit canada.ca's <a href='https://design.canada.ca/style-guide/'>content style guide</a>") }}</li>
+    <gcds-details details-title="{{ _('How to use sample template') }}">
+      <div>
+        <ul class="list list-bullet">
+          <li>{{ _("Replace sample content with your own content. For example, replace -Add description of appointment- with your content.") }}</li>
+          <li>{{ _("Give full name and acronym at first mention of your agency or department.") }}</li>
+          <li>{{ _("Delete any sample content that you do not need. <b>We recommend keeping messages short and to the point.</b>") }}</li>
+          <li>{{ _("If adding more content, use simple words, inclusive language and short sentences. For more on plain language, visit canada.ca's <a href='https://design.canada.ca/style-guide/'>content style guide</a>") }}</li>
+        </ul>
       </div>
-    </details>
-    <details>
-      <summary>{{ _("Quick tips for English messages") }}</summary>
-      <div class="details-body">
-        <li>{{ _("Avoid words like 'please' and 'sorry'.") }}</li>
-        <li>{{ _("Use active voice. For example 'We may dismiss your application' instead of 'Your application will be dismissed'.") }}</li>
-        <li>{{ _("Use commands to give instructions, for example 'Reschedule' instead of 'You should reschedule'.") }}</li>
-        <li>{{ _("Use positive contractions like 'We're meeting'.") }}</li>
-        <li>{{ _("Spell out negative contractions like 'We cannot meet'.") }}</li>
+    </gcds-details>
+    <gcds-details details-title="{{ _('Quick tips for English messages') }}">
+      <div>
+        <ul class="list list-bullet">
+          <li>{{ _("Avoid words like 'please' and 'sorry'.") }}</li>
+          <li>{{ _("Use active voice. For example 'We may dismiss your application' instead of 'Your application will be dismissed'.") }}</li>
+          <li>{{ _("Use commands to give instructions, for example 'Reschedule' instead of 'You should reschedule'.") }}</li>
+          <li>{{ _("Use positive contractions like 'We're meeting'.") }}</li>
+          <li>{{ _("Spell out negative contractions like 'We cannot meet'.") }}</li>
+        </ul>
       </div>
-    </details>
-    <details>
-      <summary>{{ _("Quick tips for French messages") }}</summary>
-      <div class="details-body">
-        <li>{{ _("Write short and clear texts by starting with the most important information and avoiding unnecessary content that could distract the reader. Instead of 'Lors de votre arrivée sur les lieux, merci de bien vouloir fournir une preuve d'identité, qu'il s'agisse d'un passeport ou d'un autre document délivré par le gouvernement fédéral', use 'À votre arrivée, présentez un document d'identité fédéral.'") }}</li>
-        <li>{{ _("Use simple words and avoid jargon. For example, instead of 'Le dossier sera traité conformément au principe de caducité' use 'Le dossier sera fermé, car il n'est plus valide'.") }}</li>
-        <li>{{ _("Use gender neutral wording as much as possible. You can use words that have one form to indicate either sex, like individu ('individual') or personne ('person') to replace femme ('woman') or homme ('man'). For groups of people, use neutral collective terms to avoid specifying the gender (for instance, use the term personnel ['the staff'] rather than the gendered plural les employés or employées ['the employees'].)") }}</li>
-        <li>{{ _("Use the active or passive voice based on the context. Active or passive voice may be options to avoid gendered sentences. Use the voice that reads most naturally in French.") }}</li>
-        <li>{{ _("Use the positive form as much as possible and reserve the negative for when consequences could be grave or fatal. Avoid double negations and exceptions to exceptions, which could confuse readers.") }}</li>
+    </gcds-details>
+    <gcds-details details-title="{{ _('Quick tips for French messages') }}">
+      <div>
+        <ul class="list list-bullet">
+          <li>{{ _("Write short and clear texts by starting with the most important information and avoiding unnecessary content that could distract the reader. Instead of 'Lors de votre arrivée sur les lieux, merci de bien vouloir fournir une preuve d'identité, qu'il s'agisse d'un passeport ou d'un autre document délivré par le gouvernement fédéral', use 'À votre arrivée, présentez un document d'identité fédéral.'") }}</li>
+          <li>{{ _("Use simple words and avoid jargon. For example, instead of 'Le dossier sera traité conformément au principe de caducité' use 'Le dossier sera fermé, car il n'est plus valide'.") }}</li>
+          <li>{{ _("Use gender neutral wording as much as possible. You can use words that have one form to indicate either sex, like individu ('individual') or personne ('person') to replace femme ('woman') or homme ('man'). For groups of people, use neutral collective terms to avoid specifying the gender (for instance, use the term personnel ['the staff'] rather than the gendered plural les employés or employées ['the employees'].)") }}</li>
+          <li>{{ _("Use the active or passive voice based on the context. Active or passive voice may be options to avoid gendered sentences. Use the voice that reads most naturally in French.") }}</li>
+          <li>{{ _("Use the positive form as much as possible and reserve the negative for when consequences could be grave or fatal. Avoid double negations and exceptions to exceptions, which could confuse readers.") }}</li>
+        </ul>
       </div>
-    </details>
+    </gcds-details>
   {% else %}
-    <details>
-      <summary>{{ _("Best practices for text messages") }}</summary>
-      <div class="details-body">
+    <gcds-details details-title="{{ _('Best practices for text messages') }}">
+      <div>
         <ol class="list list-number">
           <li>{{ _("Write clear and concise messages. Visit ") }}
             {{ content_link(_("Tips for EN messages"), gca_url_for(route='counting_text_messages', anchor_en='Tips-English', anchor_fr='conseils-anglais'), is_external_link=true) }}
@@ -69,7 +71,7 @@
           <li>{{ _("Use links to connect recipients to more information.") }}</li>
         </ol>
       </div>
-    </details>
+    </gcds-details>
   {% endif %}
 
   {% call form_wrapper(

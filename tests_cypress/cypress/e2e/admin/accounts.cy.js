@@ -8,7 +8,9 @@ describe("Accounts Page", () => {
 
   it("Contains guidance for joining an existing service", () => {
     AccountsPage.Components.GuidanceJoinService().should("be.visible");
-    AccountsPage.Components.DetailsJoinService().contains(
+    AccountsPage.Components.DetailsJoinService().should(
+      "have.attr",
+      "details-title",
       "If you do not have an invitation",
     );
     AccountsPage.ExpandDetailsJoinService();
