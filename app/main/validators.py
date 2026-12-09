@@ -230,6 +230,7 @@ def validate_callback_url(service_callback_url, bearer_token):
 
 
 def _callback_policy_error_message(code):
+    """Return a localized validation message for a safe HTTPS policy code."""
     if code in {"unsafe_address", "metadata_address", "ipv4_mapped_ipv6", "mixed_dns_answers"}:
         return _l("Enter a public URL. Callback URLs cannot point to private or internal addresses.")
     if code in {

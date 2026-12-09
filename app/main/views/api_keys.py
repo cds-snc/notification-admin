@@ -534,10 +534,12 @@ def delete_received_text_messages_callback(service_id):
 
 
 def _add_callback_error(form, error):
+    """Extract a user-facing callback validation message from an API error."""
     form.url.errors = [*form.url.errors, _callback_error_message(error)]
 
 
 def _callback_error_message(error):
+    """Attach an API callback rejection to the form URL field."""
     message = error.message
 
     if isinstance(message, str):
@@ -564,6 +566,7 @@ def _check_token_against_dummy_bearer(token):
 
 
 def _first_callback_message(message):
+    """Return the first callback-related message from a decoded API payload."""
     for key in ("url", "callback_url", "message", "error"):
         value = message.get(key)
 
