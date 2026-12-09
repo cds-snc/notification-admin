@@ -1,7 +1,20 @@
+import shutil
+import subprocess
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Thread
+
 import pytest
 from flask import current_app, url_for
 from flask_login import current_user
+from redis import Redis
+from redis.exceptions import ConnectionError, TimeoutError
+from scripts.check_contact_rate_limit import main as check_contact_rate_limit
+from werkzeug.serving import make_server
 
+from app import user_api_client
+from app.main.views import contact
 from tests.conftest import normalize_spaces
 
 
@@ -348,3 +361,224 @@ def test_newsletter_signup_redirects_to_subscription_page(client_request):
             "support_type": "newsletter_signup",
         },
     )
+
+
+@pytest.fixture
+def contact_rate_limit_redis(app_, mocker):
+    executable = shutil.which("redis-server")
+    if not executable:
+        pytest.skip("Contact rate-limit integration tests require redis-server")
+
+    # Use an isolated socket and disable persistence; never touch a developer's Redis.
+    with tempfile.TemporaryDirectory(prefix="contact-redis-", dir="/tmp") as directory:
+        socket = f"{directory}/redis.sock"
+        process = subprocess.Popen(
+            [executable, "--port", "0", "--unixsocket", socket, "--save", "", "--appendonly", "no"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.STDOUT,
+        )
+        store = Redis(unix_socket_path=socket)
+        try:
+            deadline = time.monotonic() + 5
+            while True:
+                try:
+                    store.ping()
+                    break
+                except ConnectionError:
+                    if process.poll() is not None or time.monotonic() >= deadline:
+                        pytest.fail("Isolated contact-test Redis did not start")
+                    time.sleep(0.01)
+            client = mocker.patch("app.contact_rate_limit.redis_client")
+            client.active = True
+            client.redis_store = store
+            app_.config.update(CONTACT_RATE_LIMIT_COUNT=3, CONTACT_RATE_LIMIT_WINDOW_SECONDS=300)
+            yield store
+        finally:
+            store.connection_pool.disconnect()
+            process.terminate()
+            process.wait(timeout=5)
+
+
+@pytest.fixture
+def submit_contact(client_request, mocker):
+    mocker.patch("app.user_api_client.send_contact_request")
+
+    def submit(ip="192.0.2.1", message="My message", lang="en"):
+        with client_request.session_transaction() as session:
+            session["userlang"] = lang
+            session["contact_form"] = {
+                "name": "John",
+                "email_address": "john@example.com",
+                "support_type": "other",
+            }
+        return client_request.logged_in_client.post(
+            url_for("main.message_lang", lang_code=lang),
+            data={"message": message},
+            headers={"X-Forwarded-For": f"{ip}, 192.0.2.254"},
+        )
+
+    return submit
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures("contact_rate_limit_redis")
+class TestContactRateLimit:
+    def test_remote_script_against_app_with_csrf(self, app_, mocker):
+        app_.config.update(TEST_RATE_LIMIT=True, WTF_CSRF_ENABLED=True)
+        send = mocker.patch("app.user_api_client.send_contact_request")
+        with make_server("127.0.0.1", 0, app_) as server:
+            thread = Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                assert (
+                    check_contact_rate_limit(
+                        [
+                            "--base-url",
+                            f"http://127.0.0.1:{server.server_port}",
+                            "--count",
+                            "3",
+                            "--email",
+                            "rate-limit@example.com",
+                            "--confirm-test-mode",
+                        ]
+                    )
+                    == 0
+                )
+            finally:
+                server.shutdown()
+                thread.join(timeout=5)
+        send.assert_not_called()
+
+    @pytest.mark.parametrize("test_rate_limit", [True, False])
+    def test_simulated_submissions_still_consume_limit(self, app_, client_request, submit_contact, test_rate_limit):
+        app_.config["TEST_RATE_LIMIT"] = test_rate_limit
+        for _ in range(3):
+            response = submit_contact()
+            assert response.status_code == 200
+            assert "Thank you for contacting us" in response.get_data(as_text=True)
+            with client_request.session_transaction() as session:
+                assert "contact_form" not in session
+
+        assert submit_contact(message="Keep this message").status_code == 429
+        assert user_api_client.send_contact_request.call_count == (0 if test_rate_limit else 3)
+
+    @pytest.mark.parametrize("count", [1, 3])
+    @pytest.mark.parametrize(
+        "lang, error",
+        [
+            ("en", "You have sent too many messages. Please wait a few minutes before trying again."),
+            ("fr", "Vous avez envoyé trop de messages. Veuillez patienter quelques minutes avant de réessayer."),
+        ],
+    )
+    def test_blocks_only_after_configured_count(self, app_, submit_contact, mocker, count, lang, error):
+        app_.config["CONTACT_RATE_LIMIT_COUNT"] = count
+        send = mocker.spy(contact, "send_contact_request")
+        warning = mocker.patch.object(app_.logger, "warning")
+        for _ in range(count):
+            assert submit_contact(lang=lang).status_code == 200
+
+        user_id = current_user.id
+        response = submit_contact(lang=lang, message="Keep my entered message")
+
+        assert response.status_code == 429
+        assert error in response.get_data(as_text=True)
+        assert "Keep my entered message" in response.get_data(as_text=True)
+        assert send.call_count == count
+        assert user_api_client.send_contact_request.call_count == count
+        warning.assert_called_once_with("Contact rate limit exceeded: ip=%s user_id=%s", "192.0.2.1", user_id)
+
+    def test_window_resets_and_blocked_requests_do_not_extend_it(self, app_, submit_contact):
+        app_.config.update(CONTACT_RATE_LIMIT_COUNT=1, CONTACT_RATE_LIMIT_WINDOW_SECONDS=1)
+        assert submit_contact().status_code == 200
+        time.sleep(0.6)
+        assert submit_contact().status_code == 429
+        time.sleep(0.5)
+        assert submit_contact().status_code == 200
+
+    def test_different_ips_have_independent_limits(self, client_request, submit_contact):
+        client_request.logout()
+        for _ in range(3):
+            assert submit_contact(ip="192.0.2.1").status_code == 200
+        assert submit_contact(ip="192.0.2.1").status_code == 429
+        assert submit_contact(ip="192.0.2.2").status_code == 200
+
+    def test_user_limit_applies_across_ips_without_consuming_new_ip_limit(
+        self, client_request, submit_contact, contact_rate_limit_redis
+    ):
+        for index in range(3):
+            assert submit_contact(ip=f"192.0.2.{index + 1}").status_code == 200
+        assert submit_contact(ip="192.0.2.4").status_code == 429
+        assert contact_rate_limit_redis.zcard("contact-rate-limit:ip:192.0.2.4") == 0
+
+        client_request.logout()
+        assert submit_contact(ip="192.0.2.4").status_code == 200
+
+    def test_concurrent_burst_reserves_only_three_submissions(self, app_, contact_rate_limit_redis):
+        def reserve(_):
+            with app_.app_context():
+                return contact.contact_rate_limit_exceeded("192.0.2.1", "test-user")
+
+        with ThreadPoolExecutor(max_workers=15) as executor:
+            results = list(executor.map(reserve, range(15)))
+
+        assert results.count(False) == 3
+        assert results.count(True) == 12
+        assert contact_rate_limit_redis.zcard("contact-rate-limit:ip:192.0.2.1") == 3
+        assert contact_rate_limit_redis.zcard("contact-rate-limit:user:test-user") == 3
+
+    def test_direct_post_without_first_step_still_returns_429(self, client_request, mocker):
+        mocker.patch("app.user_api_client.send_contact_request")
+        for expected_status in [200, 200, 200, 429]:
+            response = client_request.logged_in_client.post(
+                url_for("main.message_lang", lang_code="en"),
+                data={"name": "John", "email_address": "john@example.com", "support_type": "other", "message": "My message"},
+                headers={"X-Forwarded-For": "192.0.2.1"},
+            )
+            assert response.status_code == expected_status
+        assert user_api_client.send_contact_request.call_count == 3
+
+    def test_api_failures_still_consume_submissions(self, submit_contact):
+        user_api_client.send_contact_request.side_effect = contact.HTTPError(message="API unavailable")
+        for _ in range(3):
+            assert submit_contact().status_code == 200
+        assert submit_contact().status_code == 429
+        assert user_api_client.send_contact_request.call_count == 3
+
+    def test_get_first_step_and_invalid_forms_do_not_consume_limit(self, client_request, submit_contact, mocker):
+        from app.contact_rate_limit import redis_client
+
+        evaluate = mocker.spy(redis_client.redis_store, "eval")
+        for _ in range(4):
+            client_request.get(".contact_lang", lang_code="en", _test_page_title=False)
+            client_request.post(
+                ".contact_lang",
+                lang_code="en",
+                _data={"name": "John", "email_address": "john@example.com", "support_type": "other"},
+            )
+            client_request.get(".message_lang", lang_code="en", _test_page_title=False)
+            assert submit_contact(message="").status_code == 200
+
+        evaluate.assert_not_called()
+        assert submit_contact().status_code == 200
+
+        for _ in range(2):
+            assert submit_contact().status_code == 200
+        # Even with an exhausted limit, GET and first-step POST remain available.
+        client_request.post(".contact_lang", lang_code="en", _data={"support_type": "other"})
+        client_request.get(".message_lang", lang_code="en", _test_page_title=False)
+        assert submit_contact().status_code == 429
+
+    @pytest.mark.parametrize("error", [ConnectionError, TimeoutError])
+    def test_redis_failure_fails_open(self, app_, submit_contact, contact_rate_limit_redis, mocker, error):
+        mocker.patch.object(contact_rate_limit_redis, "eval", side_effect=error("Redis unavailable"))
+        warning = mocker.patch.object(app_.logger, "warning")
+
+        assert submit_contact().status_code == 200
+        user_api_client.send_contact_request.assert_called_once()
+        warning.assert_called_once_with("Contact rate limit unavailable: Redis failed", exc_info=True)
+
+    def test_disabled_redis_fails_open(self, app_, submit_contact, mocker):
+        mocker.patch("app.contact_rate_limit.redis_client.active", False)
+        warning = mocker.patch.object(app_.logger, "warning")
+        assert submit_contact().status_code == 200
+        warning.assert_called_once_with("Contact rate limit unavailable: Redis is disabled")

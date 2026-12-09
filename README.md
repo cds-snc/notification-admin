@@ -234,6 +234,46 @@ You need a [redis](https://redis.io/) server running to use certain parts of Not
 redis-server
 ```
 
+The final contact-form submission is limited to 3 API-bound submissions per rolling
+5-minute window per client IP and, for signed-in users, per user ID. GET requests,
+the first contact step, invalid forms, and rate-limited requests do not consume
+the limit. API failures still consume a submission because the API was called.
+Configure `CONTACT_RATE_LIMIT_COUNT` (default `3`) and
+`CONTACT_RATE_LIMIT_WINDOW_SECONDS` (default `300`) to tune both limits.
+The limiter uses the shared Redis backend and fails open with a warning if Redis
+is disabled or unavailable. Requests exceeding either limit return HTTP 429
+without calling the API.
+Contact rate-limit integration tests start their own temporary Redis instance
+and require `redis-server` on `PATH`; they are skipped if it is unavailable.
+
+To test the contact flow without creating Freshdesk tickets or sending support
+emails, set `TEST_RATE_LIMIT=true` in your development environment and restart
+the app. This simulates a successful API call, displays the normal thank-you page,
+and still consumes the configured rate limit. Redis must be enabled and available
+(`REDIS_ENABLED=1`) to enforce the limit. Each simulated submission logs a warning
+without message content. `TEST_RATE_LIMIT` defaults to `false`; leave it disabled
+outside development so real support requests are sent.
+
+Run the remote contact rate-limit check after deploying mock mode:
+
+```bash
+poetry run python scripts/check_contact_rate_limit.py \
+  --count 10 --email YOUR_TEST_EMAIL --confirm-test-mode
+```
+
+The base URL defaults to `https://dev.notification.cdssandbox.xyz`; override it
+with `--base-url`. Match `--count` and `--window-seconds` (default `300`) to the
+deployed configuration. Start with a fresh IP quota: wait a full window after
+any previous contact submissions. The script sends `count + 1` final submissions,
+checks the application's 429 error and message preservation, and confirms GET
+and first-step routes still work. Add `--check-reset` to wait a full window and
+verify another submission succeeds. It tests the anonymous per-IP limit; the
+per-user limit is covered by the automated integration tests.
+`--confirm-test-mode` acknowledges that you enabled `TEST_RATE_LIMIT=true` on the
+server; the script cannot verify that setting remotely. Without mock mode, it
+would create real support requests. A WAF block is reported as a failure, not
+mistaken for a successful application-level rate-limit check.
+
 ## Testing
 
 There are testing utilities available through the project.
