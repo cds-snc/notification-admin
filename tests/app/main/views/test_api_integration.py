@@ -1,4 +1,3 @@
-import datetime
 import uuid
 from collections import OrderedDict
 from unittest.mock import Mock, call
@@ -7,6 +6,7 @@ import pytest
 from app.utils import documentation_url
 from bs4 import BeautifulSoup
 from flask import url_for
+from notifications_python_client.errors import HTTPError
 
 from tests import sample_uuid, validate_route_permission
 from tests.conftest import SERVICE_ONE_ID, create_notifications, normalize_spaces
@@ -508,6 +508,42 @@ class TestSafelist:
 
 class TestApiCallbacks:
     @pytest.mark.parametrize(
+        "endpoint, api_method",
+        [
+            ("main.delivery_status_callback", "create_service_callback_api"),
+            ("main.received_text_messages_callback", "create_service_inbound_api"),
+        ],
+    )
+    def test_callback_api_rejection_is_shown_on_url_field(
+        self,
+        client_request,
+        service_one,
+        mocker,
+        mock_callback_health_check,
+        endpoint,
+        api_method,
+    ):
+        if endpoint == "main.received_text_messages_callback":
+            service_one["permissions"] = ["inbound_sms"]
+
+        api_error = HTTPError(
+            response=Mock(
+                status_code=400,
+                json=lambda: {"message": {"url": ["The callback URL was rejected by the API."]}},
+            )
+        )
+        mocker.patch(f"app.service_api_client.{api_method}", side_effect=api_error)
+
+        page = client_request.post(
+            endpoint,
+            service_id=service_one["id"],
+            _data={"url": "https://callback.example/hook", "bearer_token": "1234567890"},
+            _expected_status=200,
+        )
+
+        assert "The callback URL was rejected by the API." in normalize_spaces(page.select_one(".error-message").text)
+
+    @pytest.mark.parametrize(
         "endpoint",
         [
             ("main.delivery_status_callback"),
@@ -538,7 +574,7 @@ class TestApiCallbacks:
         client_request,
         service_one,
         mock_get_valid_service_callback_api,
-        mock_validate_callback_url,
+        mock_callback_health_check,
         endpoint,
         url,
         bearer_token,
@@ -555,7 +591,7 @@ class TestApiCallbacks:
         }
         if response:
             resp = Mock(content=response["content"], status_code=response["status_code"], headers=response["headers"])
-            mocker.patch("app.main.validators.requests.post", return_value=resp)
+            mocker.patch("app.main.validators.SafeHTTPSClient.post", return_value=resp)
 
         response = client_request.post(endpoint, service_id=service_one["id"], _data=data, _expected_status=200)
         error_msgs = " ".join(msg.text.strip() for msg in response.select(".error-message"))
@@ -579,9 +615,8 @@ class TestApiCallbacks:
         mock_get_valid_service_inbound_api,
         mocker,
     ):
-        mocker.patch(
-            "app.main.validators.requests.post", return_value=Mock(elapsed=datetime.timedelta(seconds=1.1), status_code=200)
-        )
+        mocker.patch("app.main.validators.SafeHTTPSClient.post", return_value=Mock(status_code=200))
+        mocker.patch("app.main.validators.time.monotonic", side_effect=[0, 1.1])
 
         if endpoint == "main.received_text_messages_callback":
             service_one["permissions"] = ["inbound_sms"]
@@ -726,7 +761,7 @@ class TestApiCallbacks:
         mock_create_service_callback_api,
         endpoint,
         fake_uuid,
-        mock_validate_callback_url,
+        mock_callback_health_check,
     ):
         if endpoint == "main.received_text_messages_callback":
             service_one["permissions"] = ["inbound_sms"]
@@ -765,7 +800,7 @@ class TestApiCallbacks:
         mock_update_service_callback_api,
         mock_get_valid_service_callback_api,
         fake_uuid,
-        mock_validate_callback_url,
+        mock_callback_health_check,
         mocker,
     ):
         service_one["service_callback_api"] = [fake_uuid]
@@ -797,7 +832,7 @@ class TestApiCallbacks:
         mock_update_service_inbound_api,
         mock_get_valid_service_inbound_api,
         fake_uuid,
-        mock_validate_callback_url,
+        mock_callback_health_check,
     ):
         service_one["inbound_api"] = [fake_uuid]
         service_one["permissions"] = ["inbound_sms"]
@@ -825,7 +860,7 @@ class TestApiCallbacks:
         mock_update_service_callback_api,
         fake_uuid,
         mock_get_valid_service_callback_api,
-        mock_validate_callback_url,
+        mock_callback_health_check,
         mocker,
     ):
         service_one["service_callback_api"] = [fake_uuid]
@@ -846,7 +881,7 @@ class TestApiCallbacks:
         mock_update_service_inbound_api,
         fake_uuid,
         mock_get_valid_service_inbound_api,
-        mock_validate_callback_url,
+        mock_callback_health_check,
     ):
         service_one["inbound_api"] = [fake_uuid]
         service_one["permissions"] = ["inbound_sms"]

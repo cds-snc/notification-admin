@@ -4153,10 +4153,10 @@ def mock_get_empty_service_callback_api(mocker):
 
 
 @pytest.fixture(scope="function")
-def mock_validate_callback_url(mocker):
+def mock_callback_health_check(mocker):
     return mocker.patch(
-        "app.main.validators.requests.post",
-        return_value=Mock(content="a", status_code=200, headers={"a": "a"}, elapsed=timedelta(seconds=0.3)),
+        "app.main.validators.SafeHTTPSClient.post",
+        return_value=Mock(status_code=200),
     )
 
 

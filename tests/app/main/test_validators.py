@@ -2,8 +2,15 @@ from unittest.mock import Mock
 
 import pytest
 from app.main.forms import OptionalIntegerRange, RegisterUserForm, ServiceSmsSenderForm, ValidTeamMemberDomain
-from app.main.validators import NoCommasInPlaceHolders, OnlySMSCharacters, ValidGovEmail, _is_localhost_url
+from app.main.validators import (
+    NoCommasInPlaceHolders,
+    OnlySMSCharacters,
+    ValidGovEmail,
+    _callback_policy_error_message,
+    validate_callback_url,
+)
 from flask import g
+from notifications_utils.safe_https import HTTPSPolicyError, ResolvedAddress, SafeHTTPSClient
 from wtforms import ValidationError
 from wtforms.validators import StopValidation
 
@@ -295,33 +302,57 @@ def test_optional_integer_range_custom_message():
     assert str(exc.value) == "Custom error message"
 
 
-class TestIsLocalhostUrl:
-    @pytest.mark.parametrize(
-        "url",
-        [
-            "https://localhost/callback",
-            "https://localhost:8080/callback",
-            "https://localhost./callback",
-            "https://127.0.0.1/callback",
-            "https://127.0.0.1:443/callback",
-            "https://127.0.0.2/callback",
-            "https://127.255.255.255/callback",
-            "https://[::1]/callback",
-            "https://[0:0:0:0:0:0:0:1]/callback",
-            "http://localhost/callback",
-            "https://sub.localhost/path",
-        ],
-    )
-    def test_detects_localhost_urls(self, url):
-        assert _is_localhost_url(url) is True
+@pytest.mark.parametrize(
+    "code, expected_message",
+    [
+        ("unsafe_address", "Enter a public URL. Callback URLs cannot point to private or internal addresses."),
+        ("metadata_address", "Enter a public URL. Callback URLs cannot point to private or internal addresses."),
+        ("invalid_url", "Enter a valid HTTPS callback URL."),
+        ("invalid_host", "Enter a valid HTTPS callback URL."),
+        ("connection_failed", "This callback URL cannot be used. Check the URL and try again."),
+    ],
+)
+def test_callback_policy_errors_have_user_facing_messages(code, expected_message):
+    assert str(_callback_policy_error_message(code)) == expected_message
 
-    @pytest.mark.parametrize(
-        "url",
-        [
-            "https://example.com/callback",
-            "https://my-service.gc.ca/callback",
-            "https://notlocalhost.com/callback",
-        ],
+
+def test_callback_health_check_uses_safe_https_client(app_, mocker):
+    safe_client = mocker.MagicMock()
+    safe_client.__enter__.return_value = safe_client
+    safe_client.post.return_value = Mock(status_code=200)
+    mocker.patch("app.main.validators.SafeHTTPSClient", return_value=safe_client)
+    mocker.patch("app.main.validators.time.monotonic", side_effect=[10, 10.3])
+
+    with app_.test_request_context():
+        validate_callback_url("https://callback.example/hook", "secret-token")
+
+    safe_client.post.assert_called_once_with(
+        "https://callback.example/hook",
+        body='{"health_check": true}',
+        headers={"Content-Type": "application/json", "Authorization": "Bearer secret-token"},
+        timeout=2,
     )
-    def test_allows_non_localhost_urls(self, url):
-        assert _is_localhost_url(url) is False
+
+
+@pytest.mark.parametrize(
+    "addresses, expected_code",
+    [
+        (["127.0.0.1"], "unsafe_address"),
+        (["169.254.169.254"], "metadata_address"),
+        (["93.184.216.34", "10.0.0.1"], "mixed_dns_answers"),
+    ],
+)
+def test_unsafe_callback_destinations_are_rejected_before_connect(addresses, expected_code):
+    resolver = Mock()
+    resolver.resolve.return_value = [ResolvedAddress.from_ip(address) for address in addresses]
+    connector = Mock()
+    client = SafeHTTPSClient(resolver=resolver, connector=connector)
+
+    try:
+        with pytest.raises(HTTPSPolicyError) as error:
+            client.post("https://callback.example/hook", body="{}")
+    finally:
+        client.close()
+
+    assert error.value.code == expected_code
+    connector.connect.assert_not_called()
