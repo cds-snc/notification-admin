@@ -258,6 +258,7 @@ Run the remote contact rate-limit check after deploying mock mode:
 
 ```bash
 poetry run python scripts/check_contact_rate_limit.py \
+  --base-url https://dev.notification.cdssandbox.xyz \
   --count 10 --email YOUR_TEST_EMAIL --confirm-test-mode
 ```
 

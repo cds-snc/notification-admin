@@ -109,7 +109,7 @@ def positive_int(value: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Test the anonymous contact-form IP rate limit using real cookies and CSRF.")
-    parser.add_argument("--base-url", default=DEFAULT_BASE_URL)
+    parser.add_argument("--base-url", default=DEFAULT_BASE_URL, help=f"Target app URL (default: {DEFAULT_BASE_URL})")
     parser.add_argument("--count", type=positive_int, required=True, help="Deployed CONTACT_RATE_LIMIT_COUNT value")
     parser.add_argument("--window-seconds", type=positive_int, default=300, help="Deployed CONTACT_RATE_LIMIT_WINDOW_SECONDS")
     parser.add_argument("--email", required=True, help="A test email address you control")
