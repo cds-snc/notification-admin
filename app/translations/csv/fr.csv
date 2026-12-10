@@ -1981,7 +1981,7 @@
 "Required when your message contains a link. The note is added to the end of your message.","Requis lorsque votre message contient un lien. La mention est ajoutée à la fin de votre message."
 "Bilingual, English first","Bilingue, anglais en premier"
 "Bilingual, French first","Bilingue, français en premier"
-"{language}: {notice}","{language}&nbsp;: {notice}"
+"{language}: {notice}","{language} : {notice}"
 "Too many characters. The data rates note counts toward the limit.","Limite de caractère atteinte. La mention sur les frais de données compte dans la limite."
 "Add a data rates note when your message contains a link","Ajoutez une mention sur les frais de données lorsque votre message contient un lien"
 "First, we’ll send you a text message with a security code.","Nous allons d’abord vous envoyer un code de sécurité par message texte."
