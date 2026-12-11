@@ -45,6 +45,23 @@ def email_branding():
     )
 
 
+def _fields_to_carry_through_upload():
+    """Values posted alongside a logo, to keep in the form after the upload redirect."""
+    return {key: request.form[key] for key in ServiceUpdateEmailBranding.UPLOAD_CARRIED_FIELDS if key in request.form}
+
+
+def _fields_carried_through_upload():
+    return {key: request.args[key] for key in ServiceUpdateEmailBranding.UPLOAD_CARRIED_FIELDS if key in request.args}
+
+
+def _fip_generator_data(form):
+    return {
+        "text_fr": form.text_fr.data,
+        "fip_symbol": form.fip_symbol.data,
+        "fip_lang_order": form.fip_lang_order.data,
+    }
+
+
 @main.route("/email-branding/<branding_id>/edit", methods=["GET", "POST"])
 @main.route("/email-branding/<branding_id>/edit/<logo>", methods=["GET", "POST"])
 @user_is_platform_admin
@@ -52,18 +69,23 @@ def update_email_branding(branding_id, logo=None):
     all_organisations = organisations_client.get_organisations()
     email_branding = email_branding_client.get_email_branding(branding_id)["email_branding"]
     form = ServiceUpdateEmailBranding(
-        name=email_branding["name"],
-        text=email_branding["text"],
-        colour=email_branding["colour"],
-        brand_type=email_branding["brand_type"],
-        organisation=email_branding["organisation_id"] if email_branding["organisation_id"] != "" else "-1",
-        alt_text_en=email_branding["alt_text_en"],
-        alt_text_fr=email_branding["alt_text_fr"],
+        **{
+            "name": email_branding["name"],
+            "text": email_branding["text"],
+            "text_fr": email_branding.get("text_fr"),
+            "fip_symbol": email_branding.get("fip_symbol") or "flag",
+            "fip_lang_order": email_branding.get("fip_lang_order") or "en",
+            "colour": email_branding["colour"],
+            "brand_type": email_branding["brand_type"],
+            "organisation": email_branding["organisation_id"] if email_branding["organisation_id"] != "" else "-1",
+            "alt_text_en": email_branding["alt_text_en"],
+            "alt_text_fr": email_branding["alt_text_fr"],
+            **_fields_carried_through_upload(),
+        }
     )
 
     form.organisation.choices = [(org["id"], org["name"]) for org in all_organisations]
     # add the option for no org
-    form.organisation.choices.append(("", "No organisation"))
     form.organisation.choices.append(("-1", "No organisation"))
 
     logo = logo if logo else email_branding.get("logo") if email_branding else None
@@ -85,6 +107,7 @@ def update_email_branding(branding_id, logo=None):
                     ".update_email_branding",
                     branding_id=branding_id,
                     logo=upload_filename,
+                    **_fields_to_carry_through_upload(),
                 )
             )
 
@@ -102,6 +125,7 @@ def update_email_branding(branding_id, logo=None):
                 alt_text_en=form.alt_text_en.data,
                 alt_text_fr=form.alt_text_fr.data,
                 updated_by_id=current_user.id,
+                **_fip_generator_data(form),
             )
         except HTTPError as e:
             if e.status_code == 400 and "already exists" in e.message:
@@ -132,7 +156,7 @@ def create_email_branding(logo=None):
     form = (
         ServiceUpdateEmailBranding(**session["form_data"])
         if session.get("form.data")
-        else ServiceUpdateEmailBranding(brand_type="custom_logo", organisation="-1")
+        else ServiceUpdateEmailBranding(brand_type="custom_logo", organisation="-1", **_fields_carried_through_upload())
     )
 
     form.organisation.choices = [(org["id"], org["name"]) for org in all_organisations]
@@ -151,7 +175,7 @@ def create_email_branding(logo=None):
             if logo and logo.startswith(TEMP_TAG.format(user_id=session["user_id"])):
                 delete_email_temp_file(logo)
 
-            return redirect(url_for(".create_email_branding", logo=upload_filename))
+            return redirect(url_for(".create_email_branding", logo=upload_filename, **_fields_to_carry_through_upload()))
 
         updated_logo_name = permanent_email_logo_name(logo, session["user_id"]) if logo else None
 
@@ -166,6 +190,7 @@ def create_email_branding(logo=None):
                 alt_text_en=form.alt_text_en.data,
                 alt_text_fr=form.alt_text_fr.data,
                 created_by_id=current_user.id,
+                **_fip_generator_data(form),
             )
         except HTTPError as e:
             if e.status_code == 400 and "already exists" in e.message:
@@ -173,6 +198,7 @@ def create_email_branding(logo=None):
                     "logo": updated_logo_name,
                     "name": form.name.data,
                     "text": form.text.data,
+                    **_fip_generator_data(form),
                     "colour": form.colour.data,
                     "brand_type": form.brand_type.data,
                     "organisation": form.organisation.data,
@@ -370,7 +396,6 @@ def get_preview_template(email_branding=None):
             branding_type=branding_type,
             fip_banner_english=fip_banner_english,
             fip_banner_french=fip_banner_french,
-            fip_logo_height=36,
             brand_text=brand_text,
             brand_colour=brand_colour,
             brand_logo=brand_logo,

@@ -14,6 +14,9 @@ from notifications_python_client.errors import HTTPError
 from tests import sample_uuid
 from tests.conftest import create_email_branding, normalize_spaces
 
+# What the form sends for the FIP generator fields when they aren't submitted.
+DEFAULT_FIP_GENERATOR_DATA = {"text_fr": None, "fip_symbol": "flag", "fip_lang_order": "en"}
+
 
 def test_email_branding_page_shows_full_branding_list(platform_admin_client, mock_get_all_email_branding):
     response = platform_admin_client.get(url_for(".email_branding"))
@@ -54,7 +57,7 @@ def test_edit_email_branding_shows_the_correct_branding_info(
 
     assert page.select_one("#logo-img > img")["src"].endswith("/example.png")
     assert page.select_one("#name").attrs.get("value") == "Organisation name"
-    assert page.select_one("#text").attrs.get("value") == "Organisation text"
+    assert page.select_one("#text").text.strip() == "Organisation text"
     assert page.select_one("#colour").attrs.get("value") == "#f00"
     assert page.select_one("#alt_text_en").attrs.get("value") == "Alt text english"
     assert page.select_one("#alt_text_fr").attrs.get("value") == "Alt text french"
@@ -70,7 +73,7 @@ def test_create_email_branding_does_not_show_any_branding_info(
 
     assert page.select_one("#logo-img > img") is None
     assert page.select_one("#name").attrs.get("value") == ""
-    assert page.select_one("#text").attrs.get("value") == ""
+    assert page.select_one("#text").text.strip() == ""
     assert page.select_one("#colour").attrs.get("value") == ""
     assert page.select_one("#fip-signature") is not None
     assert page.select_one("#fip-generate-logo") is not None
@@ -111,6 +114,7 @@ def test_create_new_email_branding_without_logo(
         alt_text_en=data["alt_text_en"],
         alt_text_fr=data["alt_text_fr"],
         created_by_id=sample_uuid(),
+        **DEFAULT_FIP_GENERATOR_DATA,
     )
     assert mock_persist.call_args_list == []
 
@@ -215,6 +219,7 @@ def test_create_new_email_branding_when_branding_saved(
         alt_text_en=data["alt_text_en"],
         alt_text_fr=data["alt_text_fr"],
         created_by_id=sample_uuid(),
+        **DEFAULT_FIP_GENERATOR_DATA,
     )
 
 
@@ -333,7 +338,150 @@ def test_update_existing_branding(
             alt_text_en=data["alt_text_en"],
             alt_text_fr=data["alt_text_fr"],
             updated_by_id=sample_uuid(),
+            **DEFAULT_FIP_GENERATOR_DATA,
         )
+
+
+def test_update_existing_branding_saves_fip_generator_fields(
+    platform_admin_client,
+    mocker,
+    fake_uuid,
+    mock_get_email_branding,
+    mock_update_email_branding,
+    mock_get_organisations,
+):
+    mocker.patch("app.main.views.email_branding.persist_logo")
+    mocker.patch("app.main.views.email_branding.delete_email_temp_files_created_by")
+
+    platform_admin_client.post(
+        url_for(".update_email_branding", branding_id=fake_uuid),
+        content_type="multipart/form-data",
+        data={
+            "name": "FINTRAC",
+            "text": "Financial Transactions and\r\nReports Analysis Centre",
+            "text_fr": "Centre d’analyse des opérations\r\net déclarations financières",
+            "fip_symbol": "arms",
+            "fip_lang_order": "fr",
+            "brand_type": "fip",
+            "organisation": "-1",
+            "alt_text_en": "Alt text english",
+            "alt_text_fr": "Alt text french",
+        },
+    )
+
+    kwargs = mock_update_email_branding.call_args.kwargs
+    assert kwargs["text"] == "Financial Transactions and\nReports Analysis Centre"
+    assert kwargs["text_fr"] == "Centre d’analyse des opérations\net déclarations financières"
+    assert kwargs["fip_symbol"] == "arms"
+    assert kwargs["fip_lang_order"] == "fr"
+    assert kwargs["brand_type"] == "fip"
+
+
+def test_edit_email_branding_shows_saved_fip_generator_fields(platform_admin_client, mocker, mock_get_organisations, fake_uuid):
+    mocker.patch(
+        "app.email_branding_client.get_email_branding",
+        return_value=create_email_branding(
+            fake_uuid,
+            {
+                "brand_type": "fip",
+                "text": "Department\nof Things",
+                "text_fr": "Ministère\ndes Choses",
+                "fip_symbol": "arms-center",
+                "fip_lang_order": "fr",
+            },
+        ),
+    )
+
+    response = platform_admin_client.get(url_for(".update_email_branding", branding_id=fake_uuid))
+    page = BeautifulSoup(response.data.decode("utf-8"), "html.parser")
+
+    assert page.select_one("#text").text.strip() == "Department\nof Things"
+    assert page.select_one("#text_fr").text.strip() == "Ministère\ndes Choses"
+    assert page.select_one("#fip_symbol option[selected]")["value"] == "arms-center"
+    assert page.select_one("#fip_lang_order input[checked]")["value"] == "fr"
+    signature = page.select_one("#fip-signature")
+    assert signature["text-en"] == "Department\nof Things"
+    assert signature["text-fr"] == "Ministère\ndes Choses"
+    assert signature["symbol"] == "arms-center"
+    assert signature["lang-order"] == "fr"
+
+
+def test_manage_branding_page_uses_a_single_upload_form(
+    platform_admin_client, mock_get_email_branding, mock_get_organisations, fake_uuid
+):
+    response = platform_admin_client.get(url_for(".update_email_branding", branding_id=fake_uuid))
+    page = BeautifulSoup(response.data.decode("utf-8"), "html.parser")
+
+    # Choosing or generating a logo submits the whole form, so the generator settings come with it
+    form = page.select_one("form#email-branding-form")
+    assert form["enctype"] == "multipart/form-data"
+    assert form["data-module"] == "file-upload"
+    assert page.select('[data-module="file-upload"]') == [form]
+    for selector in ("#text", "#text_fr", "#fip_symbol", "#fip_lang_order", "#file", "#name", "#colour"):
+        assert form.select_one(selector) is not None
+
+
+def test_edit_email_branding_defaults_fip_generator_fields_for_older_brandings(
+    platform_admin_client, mock_get_email_branding, mock_get_organisations, fake_uuid
+):
+    response = platform_admin_client.get(url_for(".update_email_branding", branding_id=fake_uuid))
+    page = BeautifulSoup(response.data.decode("utf-8"), "html.parser")
+
+    assert page.select_one("#text_fr").text.strip() == ""
+    assert page.select_one("#fip_symbol option[selected]")["value"] == "flag"
+    assert page.select_one("#fip_lang_order input[checked]")["value"] == "en"
+
+
+def test_edit_email_branding_shows_one_no_organisation_option(
+    platform_admin_client, mock_get_email_branding, mock_get_organisations, fake_uuid
+):
+    response = platform_admin_client.get(url_for(".update_email_branding", branding_id=fake_uuid))
+    page = BeautifulSoup(response.data.decode("utf-8"), "html.parser")
+
+    labels = [normalize_spaces(label.text) for label in page.select("#organisation label")]
+    assert labels.count("No organisation") == 1
+
+
+@pytest.mark.parametrize(
+    "endpoint, extra_args",
+    [
+        ("main.create_email_branding", {}),
+        ("main.update_email_branding", {"branding_id": sample_uuid()}),
+    ],
+)
+def test_uploading_generated_logo_keeps_generator_fields_and_alt_text(
+    platform_admin_client, mocker, mock_get_organisations, endpoint, extra_args
+):
+    mocker.patch(
+        "app.email_branding_client.get_email_branding",
+        return_value=create_email_branding(sample_uuid(), {"organisation_id": ""}),
+    )
+    mocker.patch("app.main.views.email_branding.upload_email_logo", return_value="temp-fip-logo.png")
+    carried_fields = {
+        "text": "Department\nof Things",
+        "text_fr": "Ministère\ndes Choses",
+        "fip_symbol": "arms",
+        "fip_lang_order": "fr",
+        "alt_text_en": "Department of Things",
+        "alt_text_fr": "Ministère des Choses",
+    }
+
+    response = platform_admin_client.post(
+        url_for(endpoint, **extra_args),
+        data={"file": (BytesIO(b""), "fip-logo.png"), "name": "Not carried", **carried_fields},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 302
+    assert response.location == url_for(endpoint, logo="temp-fip-logo.png", **extra_args, **carried_fields)
+
+    page = BeautifulSoup(platform_admin_client.get(response.location).data.decode("utf-8"), "html.parser")
+    assert page.select_one("#text").text.strip() == "Department\nof Things"
+    assert page.select_one("#text_fr").text.strip() == "Ministère\ndes Choses"
+    assert page.select_one("#fip_symbol option[selected]")["value"] == "arms"
+    assert page.select_one("#fip_lang_order input[checked]")["value"] == "fr"
+    assert page.select_one("#alt_text_en")["value"] == "Department of Things"
+    assert page.select_one("#alt_text_fr")["value"] == "Ministère des Choses"
 
 
 def test_temp_logo_is_shown_after_uploading_logo(
@@ -477,6 +625,7 @@ def test_create_new_branding_with_no_org_works(
         alt_text_en=data["alt_text_en"],
         alt_text_fr=data["alt_text_fr"],
         created_by_id=sample_uuid(),
+        **DEFAULT_FIP_GENERATOR_DATA,
     )
 
 
@@ -512,6 +661,7 @@ def test_create_new_branding_with_org_works(platform_admin_client, mocker, mock_
         alt_text_en=data["alt_text_en"],
         alt_text_fr=data["alt_text_fr"],
         created_by_id=sample_uuid(),
+        **DEFAULT_FIP_GENERATOR_DATA,
     )
 
 
@@ -663,7 +813,6 @@ class TestBranding:
             get_preview_template(email_branding)
 
         assert mock_html_template.call_args.kwargs["branding_type"] == "fip"
-        assert mock_html_template.call_args.kwargs["fip_logo_height"] == 36
 
     def test_get_preview_template_with_default_branding_is_french(self, mocker, app_):
         class MockService:

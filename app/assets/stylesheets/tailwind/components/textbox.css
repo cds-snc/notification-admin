@@ -55,8 +55,25 @@
   .localized-field-fields .form-group-error .error-message {
     @apply border-red border-l-2;
   }
-  .localized-field-fields .form-group:not(:last-of-type) input {
+  .localized-field-fields .form-group:not(:last-of-type) input,
+  .localized-field-fields .form-group:not(:last-of-type) textarea {
     @apply border-r-0;
+  }
+
+  /* Grow textareas to fit their content. Browsers without support keep the `rows` size. */
+  @supports (field-sizing: content) {
+    .textarea-autosize textarea {
+      field-sizing: content;
+      @apply resize-none;
+    }
+
+    /* Keep side-by-side localized textareas the same height as one of them grows. */
+    .textarea-autosize .localized-field-fields .form-group label {
+      @apply flex-grow-0;
+    }
+    .textarea-autosize .localized-field-fields .form-group textarea {
+      @apply flex-grow;
+    }
   }
   /*! purgecss end ignore */
 }

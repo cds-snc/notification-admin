@@ -220,7 +220,6 @@ def email_template():
                         branding_type=branding_type,
                         fip_banner_english=fip_banner_english,
                         fip_banner_french=fip_banner_french,
-                        fip_logo_height=36,
                         brand_text=brand_text,
                         brand_colour=brand_colour,
                         brand_logo=brand_logo,
