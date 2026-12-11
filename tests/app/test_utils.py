@@ -752,7 +752,7 @@ def test_get_email_logo_options_passes_branding_type(app_, brand_type):
     assert options["brand_logo"] == "fip-logo.png"
 
 
-def test_get_template_renders_fip_logo_at_36px(app_, service_one, fake_uuid, mocker):
+def test_get_template_passes_fip_branding_to_email_preview(app_, service_one, fake_uuid, mocker):
     mocker.patch(
         "app.models.service.email_branding_client.get_email_branding",
         return_value={
@@ -769,12 +769,16 @@ def test_get_template_renders_fip_logo_at_36px(app_, service_one, fake_uuid, moc
     )
     service_one["email_branding"] = fake_uuid
     template = template_json(SERVICE_ONE_ID, fake_uuid, type_="email")
+    email_preview_template = mocker.patch("app.utils.EmailPreviewTemplate")
 
     with app_.test_request_context():
-        rendered = str(get_template(template, Service(service_one)))
+        get_template(template, Service(service_one))
 
-    assert 'height="36"' in rendered
-    assert "height:108px" not in rendered
+    email_preview_template.assert_called_once()
+    assert email_preview_template.call_args.kwargs["branding_type"] == "fip"
+    assert email_preview_template.call_args.kwargs["brand_logo"] == "fip-logo.png"
+    assert email_preview_template.call_args.kwargs["alt_text_en"] == "English alt"
+    assert email_preview_template.call_args.kwargs["alt_text_fr"] == "French alt"
 
 
 def test_set_lang_bad_route(
