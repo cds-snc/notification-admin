@@ -10,11 +10,13 @@
   show_validation_summary=False,
   form=None,
   field_order=None,
-  data_kwargs={}
+  data_kwargs={},
+  enctype=None
 ) %}
   <form
     method="{{ method }}"
     {% if action %}action="{{ action }}"{% endif %}
+    {% if enctype %}enctype="{{ enctype }}"{% endif %}
     {% if not autocomplete %}autocomplete="off"{% endif %}
     {% if class %}class="{{ class }}"{% endif %}
     {% if id %}id="{{ id }}"{% endif %}

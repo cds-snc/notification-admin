@@ -85,3 +85,25 @@ def test_displays_org_branding_with_banner_without_brand_text(client, mock_get_e
     assert page.find("img", attrs={"src": re.compile("example.png")})
     assert page.select("body > table > tr > td[bgcolor='#f00']")  # banner colour is set
     assert "Organisation text" not in str(page.contents)  # brand text is set
+
+
+def test_passes_fip_branding_options_to_html_template(client, mocker):
+    email_branding = {
+        "brand_type": "fip",
+        "colour": None,
+        "text": None,
+        "logo": "fip-logo.png",
+        "name": "Example FIP brand",
+        "alt_text_en": "English logo",
+        "alt_text_fr": "Logo en francais",
+    }
+    mocker.patch(
+        "app.main.views.index.email_branding_client.get_email_branding",
+        return_value={"email_branding": email_branding},
+    )
+    mock_html_template = mocker.patch("app.main.views.index.HTMLEmailTemplate", return_value="rendered")
+
+    response = client.get(url_for("main.email_template", branding_style=sample_uuid()))
+
+    assert response.status_code == 200
+    assert mock_html_template.call_args.kwargs["branding_type"] == "fip"

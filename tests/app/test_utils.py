@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 from urllib.parse import unquote
 
 import pytest
+from app.models.service import Service
 from app.utils import (
     Spreadsheet,
     documentation_url,
@@ -13,6 +14,7 @@ from app.utils import (
     generate_next_dict,
     generate_notifications_csv,
     generate_previous_dict,
+    get_email_logo_options,
     get_latest_stats,
     get_letter_printing_statement,
     get_limit_reset_time_et,
@@ -727,6 +729,56 @@ def test_get_template_with_html_allowed(mocker, app_, service_one, fake_uuid, al
 
     assert email_template is not None
     assert email_template.allow_html is allow_html
+
+
+@pytest.mark.parametrize("brand_type", ["fip", "custom_logo", "both_english"])
+def test_get_email_logo_options_passes_branding_type(app_, brand_type):
+    service = Mock(
+        email_branding={
+            "brand_type": brand_type,
+            "colour": None,
+            "logo": "fip-logo.png",
+            "text": None,
+            "name": "FINTRAC",
+            "alt_text_en": "English alt",
+            "alt_text_fr": "French alt",
+        }
+    )
+
+    with app_.test_request_context():
+        options = get_email_logo_options(service)
+
+    assert options["branding_type"] == brand_type
+    assert options["brand_logo"] == "fip-logo.png"
+
+
+def test_get_template_passes_fip_branding_to_email_preview(app_, service_one, fake_uuid, mocker):
+    mocker.patch(
+        "app.models.service.email_branding_client.get_email_branding",
+        return_value={
+            "email_branding": {
+                "brand_type": "fip",
+                "colour": None,
+                "logo": "fip-logo.png",
+                "text": None,
+                "name": "FINTRAC",
+                "alt_text_en": "English alt",
+                "alt_text_fr": "French alt",
+            }
+        },
+    )
+    service_one["email_branding"] = fake_uuid
+    template = template_json(SERVICE_ONE_ID, fake_uuid, type_="email")
+    email_preview_template = mocker.patch("app.utils.EmailPreviewTemplate")
+
+    with app_.test_request_context():
+        get_template(template, Service(service_one))
+
+    email_preview_template.assert_called_once()
+    assert email_preview_template.call_args.kwargs["branding_type"] == "fip"
+    assert email_preview_template.call_args.kwargs["brand_logo"] == "fip-logo.png"
+    assert email_preview_template.call_args.kwargs["alt_text_en"] == "English alt"
+    assert email_preview_template.call_args.kwargs["alt_text_fr"] == "French alt"
 
 
 def test_set_lang_bad_route(

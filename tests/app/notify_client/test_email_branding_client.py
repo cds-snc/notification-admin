@@ -74,8 +74,11 @@ def test_create_email_branding(mocker, fake_uuid):
         "logo": "test.png",
         "name": "test name",
         "text": "test name",
+        "text_fr": "nom de test",
+        "fip_symbol": "arms-center",
+        "fip_lang_order": "fr",
         "colour": "red",
-        "brand_type": "custom_logo",
+        "brand_type": "fip",
         "organisation_id": "org-id-123",
         "alt_text_en": "test",
         "alt_text_fr": "test2",
@@ -88,8 +91,11 @@ def test_create_email_branding(mocker, fake_uuid):
         logo=org_data["logo"],
         name=org_data["name"],
         text=org_data["text"],
+        text_fr=org_data["text_fr"],
+        fip_symbol=org_data["fip_symbol"],
+        fip_lang_order=org_data["fip_lang_order"],
         colour=org_data["colour"],
-        brand_type="custom_logo",
+        brand_type=org_data["brand_type"],
         organisation_id=org_data["organisation_id"],
         alt_text_en=org_data["alt_text_en"],
         alt_text_fr=org_data["alt_text_fr"],
@@ -97,7 +103,7 @@ def test_create_email_branding(mocker, fake_uuid):
     )
 
     mock_post.assert_called_once_with(url="/email-branding", data=org_data)
-    mock_redis_delete.call_args_list == [
+    assert mock_redis_delete.call_args_list == [
         call("email_branding-None"),
         call("email_branding-org-id-123"),
     ]

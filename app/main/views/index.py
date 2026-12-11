@@ -217,6 +217,7 @@ def email_template():
                 template=str(
                     HTMLEmailTemplate(
                         template,
+                        branding_type=branding_type,
                         fip_banner_english=fip_banner_english,
                         fip_banner_french=fip_banner_french,
                         brand_text=brand_text,

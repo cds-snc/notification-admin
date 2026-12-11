@@ -1,7 +1,8 @@
 let Components = {
     UploadLogoButton: () => cy.getByTestId('upload-logo'),
     BrandName: () => cy.getByTestId('branding-name'),
-    BrandText: () => cy.getByTestId('branding-text'),
+    BrandText: () => cy.getByTestId('branding-text-en'),
+    BrandTextFr: () => cy.getByTestId('branding-text-fr'),
     BrandAltTextEn: () => cy.getByTestId('branding-alt-text-en'),
     BrandAltTextFr: () => cy.getByTestId('branding-alt-text-fr'),
     BrandColour: () => cy.getByTestId('branding-colour'),
@@ -9,6 +10,7 @@ let Components = {
 }
 
 let BrandingTypes = {
+    FIP: "fip",
     BOTH_ENGLISH: "both_english",
     BOTH_FRENCH: "both_french",
     CUSTOM_LOGO: "custom_logo",
@@ -26,6 +28,9 @@ let Actions = {
     },
     SetBrandText: (text) => {
         Components.BrandText().clear().type(text);
+    },
+    SetBrandTextFr: (text) => {
+        Components.BrandTextFr().clear().type(text);
     },
     SetBrandAltTextEn: (text) => {
         Components.BrandAltTextEn().clear().type(text);

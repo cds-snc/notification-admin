@@ -20,12 +20,27 @@ class EmailBrandingClient(NotifyAdminAPIClient):
     @cache.delete("email_branding-{organisation_id}")
     @cache.delete("email_branding-None")
     def create_email_branding(
-        self, logo, name, text, colour, brand_type, organisation_id, alt_text_en, alt_text_fr, created_by_id
+        self,
+        logo,
+        name,
+        text,
+        colour,
+        brand_type,
+        organisation_id,
+        alt_text_en,
+        alt_text_fr,
+        created_by_id,
+        text_fr=None,
+        fip_symbol=None,
+        fip_lang_order=None,
     ):
         data = {
             "logo": logo,
             "name": name,
             "text": text,
+            "text_fr": text_fr,
+            "fip_symbol": fip_symbol,
+            "fip_lang_order": fip_lang_order,
             "colour": colour,
             "brand_type": brand_type,
             "organisation_id": organisation_id,
@@ -39,12 +54,28 @@ class EmailBrandingClient(NotifyAdminAPIClient):
     @cache.delete("email_branding-{organisation_id}")
     @cache.delete("email_branding-None")
     def update_email_branding(
-        self, branding_id, logo, name, text, colour, brand_type, organisation_id, alt_text_en, alt_text_fr, updated_by_id
+        self,
+        branding_id,
+        logo,
+        name,
+        text,
+        colour,
+        brand_type,
+        organisation_id,
+        alt_text_en,
+        alt_text_fr,
+        updated_by_id,
+        text_fr=None,
+        fip_symbol=None,
+        fip_lang_order=None,
     ):
         data = {
             "logo": logo,
             "name": name,
             "text": text,
+            "text_fr": text_fr,
+            "fip_symbol": fip_symbol,
+            "fip_lang_order": fip_lang_order,
             "colour": colour,
             "brand_type": brand_type,
             "organisation_id": organisation_id,
