@@ -60,7 +60,8 @@ jobs:
     needs: deploy
     uses: ./.github/workflows/call-manifests-update-docker-tag.yaml
     secrets:
-      MANIFESTS_WORKFLOW_TOKEN: ${{ secrets.MANIFESTS_WORKFLOW_TOKEN }}
+      NOTIFY_PR_BOT_APP_ID: ${{ secrets.NOTIFY_PR_BOT_APP_ID }}
+      NOTIFY_PR_BOT_PRIVATE_KEY: ${{ secrets.NOTIFY_PR_BOT_PRIVATE_KEY }}
 
   notify-and-scan:
     needs: deploy
