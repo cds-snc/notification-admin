@@ -30,6 +30,8 @@ from app.utils import documentation_url, email_safe, user_has_permissions
 
 dummy_bearer_token = "bearer_token_set"
 
+_CALLBACK_URL_NOT_ALLOWED_CODE = "callback_url_not_allowed"
+
 
 @main.route("/services/<service_id>/api")
 @user_has_permissions("manage_api_keys")
@@ -232,10 +234,8 @@ def delivery_status_callback(service_id):
                         callback_api_id=delivery_status_callback.get("id"),
                     )
                 except HTTPError as error:
-                    if error.status_code != 400:
+                    if not _add_callback_url_policy_errors(form, error):
                         raise
-
-                    _add_callback_error(form, error)
 
                     return render_template(
                         "views/api/callbacks/delivery-status-callback.html",
@@ -283,10 +283,8 @@ def delivery_status_callback(service_id):
                     user_id=current_user.id,
                 )
             except HTTPError as error:
-                if error.status_code != 400:
+                if not _add_callback_url_policy_errors(form, error):
                     raise
-
-                _add_callback_error(form, error)
 
                 return render_template(
                     "views/api/callbacks/delivery-status-callback.html",
@@ -388,10 +386,8 @@ def received_text_messages_callback(service_id):
                         inbound_api_id=received_text_messages_callback.get("id"),
                     )
                 except HTTPError as error:
-                    if error.status_code != 400:
+                    if not _add_callback_url_policy_errors(form, error):
                         raise
-
-                    _add_callback_error(form, error)
 
                     return render_template(
                         "views/api/callbacks/received-text-messages-callback.html",
@@ -442,10 +438,8 @@ def received_text_messages_callback(service_id):
                     user_id=current_user.id,
                 )
             except HTTPError as error:
-                if error.status_code != 400:
+                if not _add_callback_url_policy_errors(form, error):
                     raise
-
-                _add_callback_error(form, error)
 
                 return render_template(
                     "views/api/callbacks/received-text-messages-callback.html",
@@ -533,29 +527,24 @@ def delete_received_text_messages_callback(service_id):
     )
 
 
-def _add_callback_error(form, error):
-    """Extract a user-facing callback validation message from an API error."""
-    form.url.errors = [*form.url.errors, _callback_error_message(error)]
+def _add_callback_url_policy_errors(form, error):
+    """Add authoritative API callback policy errors to the URL field."""
+    if error.status_code != 400 or not isinstance(error.message, Mapping):
+        return False
 
+    if error.message.get("code") != _CALLBACK_URL_NOT_ALLOWED_CODE:
+        return False
 
-def _callback_error_message(error):
-    """Attach an API callback rejection to the form URL field."""
-    message = error.message
+    messages = error.message.get("url")
+    if not isinstance(messages, list):
+        return False
 
-    if isinstance(message, str):
-        return message
+    url_errors = [message for message in messages if isinstance(message, str) and message]
+    if not url_errors:
+        return False
 
-    if isinstance(message, Mapping):
-        return _first_callback_message(message) or str(message)
-
-    if isinstance(message, list):
-        for item in message:
-            if isinstance(item, Mapping):
-                callback_message = _first_callback_message(item)
-                if callback_message:
-                    return callback_message
-
-    return str(message)
+    form.url.errors = [*form.url.errors, *url_errors]
+    return True
 
 
 def _check_token_against_dummy_bearer(token):
@@ -563,20 +552,6 @@ def _check_token_against_dummy_bearer(token):
         return token
     else:
         return ""
-
-
-def _first_callback_message(message):
-    """Return the first callback-related message from a decoded API payload."""
-    for key in ("url", "callback_url", "message", "error"):
-        value = message.get(key)
-
-        if isinstance(value, list) and value:
-            return str(value[0])
-
-        if isinstance(value, str):
-            return value
-
-    return None
 
 
 def _get_apis():

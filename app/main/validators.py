@@ -183,8 +183,8 @@ def validate_callback_url(service_callback_url, bearer_token):
 
     The shared safe HTTPS client validates the URL and all DNS answers immediately
     before connecting, then pins the connection to the validated numeric address.
-    4xx responses are invalid; 5xx responses are valid because they prove that a
-    service is running at the endpoint.
+    3xx and 4xx responses are invalid; 5xx responses are valid because they
+    prove that a service is running at the endpoint.
 
     Args:
         service_callback_url (str): The url to validate.
@@ -192,7 +192,7 @@ def validate_callback_url(service_callback_url, bearer_token):
 
     Raises:
         ValidationError: If the URL is rejected by the safe HTTPS policy, the
-            health check cannot reach it, or it returns a 4xx response.
+            health check cannot reach it, or it returns a 3xx or 4xx response.
     """
     try:
         start = time.monotonic()
@@ -205,7 +205,7 @@ def validate_callback_url(service_callback_url, bearer_token):
             )
         g.callback_response_time = time.monotonic() - start
 
-        if response.status_code < 500 and response.status_code >= 400:
+        if 300 <= response.status_code < 500:
             current_app.logger.warning(
                 f"Unable to create callback for service: {current_service.id} Error: Callback URL returned HTTP {response.status_code}"
             )

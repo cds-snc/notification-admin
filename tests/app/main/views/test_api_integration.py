@@ -3,6 +3,7 @@ from collections import OrderedDict
 from unittest.mock import Mock, call
 
 import pytest
+from app.main.views.api_keys import _add_callback_url_policy_errors
 from app.utils import documentation_url
 from bs4 import BeautifulSoup
 from flask import url_for
@@ -529,7 +530,15 @@ class TestApiCallbacks:
         api_error = HTTPError(
             response=Mock(
                 status_code=400,
-                json=lambda: {"message": {"url": ["The callback URL was rejected by the API."]}},
+                json=lambda: {
+                    "message": {
+                        "code": "callback_url_not_allowed",
+                        "url": [
+                            "The callback URL was rejected by the API.",
+                            "The callback destination must be public.",
+                        ],
+                    }
+                },
             )
         )
         mocker.patch(f"app.service_api_client.{api_method}", side_effect=api_error)
@@ -541,7 +550,224 @@ class TestApiCallbacks:
             _expected_status=200,
         )
 
-        assert "The callback URL was rejected by the API." in normalize_spaces(page.select_one(".error-message").text)
+        error_message = normalize_spaces(page.select_one(".error-message").text)
+        assert "The callback URL was rejected by the API." in error_message
+        assert "The callback destination must be public." in error_message
+
+    @pytest.mark.parametrize(
+        "endpoint, api_method, callback_attribute",
+        [
+            ("main.delivery_status_callback", "update_service_callback_api", "service_callback_api"),
+            ("main.received_text_messages_callback", "update_service_inbound_api", "inbound_api"),
+        ],
+    )
+    def test_callback_api_update_rejection_is_shown_on_url_field(
+        self,
+        client_request,
+        service_one,
+        mocker,
+        mock_callback_health_check,
+        mock_get_valid_service_callback_api,
+        mock_get_valid_service_inbound_api,
+        fake_uuid,
+        endpoint,
+        api_method,
+        callback_attribute,
+    ):
+        service_one[callback_attribute] = [fake_uuid]
+        if endpoint == "main.received_text_messages_callback":
+            service_one["permissions"] = ["inbound_sms"]
+
+        api_error = HTTPError(
+            response=Mock(
+                status_code=400,
+                json=lambda: {
+                    "message": {
+                        "code": "callback_url_not_allowed",
+                        "url": ["The updated callback URL was rejected by the API."],
+                    }
+                },
+            )
+        )
+        mocker.patch(f"app.service_api_client.{api_method}", side_effect=api_error)
+
+        page = client_request.post(
+            endpoint,
+            service_id=service_one["id"],
+            _data={"url": "https://callback.example/updated", "bearer_token": "1234567890"},
+            _expected_status=200,
+        )
+
+        assert "The updated callback URL was rejected by the API." in normalize_spaces(
+            page.select_one(".error-message").text
+        )
+
+    @pytest.mark.parametrize(
+        "status_code, message, expected_handled, expected_errors",
+        [
+            (
+                400,
+                {
+                    "code": "callback_url_not_allowed",
+                    "url": [
+                        "The callback URL is not allowed.",
+                        "The callback destination must be public.",
+                    ],
+                },
+                True,
+                [
+                    "Existing form error",
+                    "The callback URL is not allowed.",
+                    "The callback destination must be public.",
+                ],
+            ),
+            (
+                400,
+                {
+                    "code": "another_validation_error",
+                    "url": ["This must not become a callback policy error."],
+                },
+                False,
+                ["Existing form error"],
+            ),
+            (
+                400,
+                {
+                    "code": "callback_url_not_allowed",
+                    "url": [],
+                },
+                False,
+                ["Existing form error"],
+            ),
+            (
+                400,
+                {
+                    "code": "callback_url_not_allowed",
+                    "url": "Malformed URL error",
+                },
+                False,
+                ["Existing form error"],
+            ),
+            (
+                503,
+                {
+                    "code": "callback_url_unresolvable",
+                    "url": ["Unable to resolve the callback URL. Please try again later."],
+                },
+                False,
+                ["Existing form error"],
+            ),
+            (
+                500,
+                {
+                    "code": "internal_server_error",
+                },
+                False,
+                ["Existing form error"],
+            ),
+            (400, "Bad request", False, ["Existing form error"]),
+        ],
+    )
+    def test_add_callback_url_policy_errors(
+        self,
+        status_code,
+        message,
+        expected_handled,
+        expected_errors,
+    ):
+        form = Mock()
+        form.url.errors = ["Existing form error"]
+        error = Mock(status_code=status_code, message=message)
+
+        handled = _add_callback_url_policy_errors(form, error)
+
+        assert handled is expected_handled
+        assert form.url.errors == expected_errors
+
+    @pytest.mark.parametrize(
+        "endpoint, api_method",
+        [
+            ("main.delivery_status_callback", "create_service_callback_api"),
+            ("main.received_text_messages_callback", "create_service_inbound_api"),
+        ],
+    )
+    @pytest.mark.parametrize("status_code", [500, 503])
+    def test_callback_api_server_error_uses_system_error_handling(
+        self,
+        client_request,
+        service_one,
+        mocker,
+        mock_callback_health_check,
+        endpoint,
+        api_method,
+        status_code,
+    ):
+        if endpoint == "main.received_text_messages_callback":
+            service_one["permissions"] = ["inbound_sms"]
+
+        api_error = HTTPError(
+            response=Mock(
+                status_code=status_code,
+                json=lambda: {
+                    "message": {
+                        "code": "callback_url_unresolvable",
+                        "url": ["Unable to resolve the callback URL. Please try again later."],
+                    }
+                },
+            )
+        )
+        mocker.patch(f"app.service_api_client.{api_method}", side_effect=api_error)
+
+        client_request.post(
+            endpoint,
+            service_id=service_one["id"],
+            _data={"url": "https://callback.example/hook", "bearer_token": "1234567890"},
+            _expected_status=500,
+        )
+
+    @pytest.mark.parametrize(
+        "endpoint, api_method, callback_attribute",
+        [
+            ("main.delivery_status_callback", "update_service_callback_api", "service_callback_api"),
+            ("main.received_text_messages_callback", "update_service_inbound_api", "inbound_api"),
+        ],
+    )
+    def test_callback_api_update_dns_failure_uses_system_error_handling(
+        self,
+        client_request,
+        service_one,
+        mocker,
+        mock_callback_health_check,
+        mock_get_valid_service_callback_api,
+        mock_get_valid_service_inbound_api,
+        fake_uuid,
+        endpoint,
+        api_method,
+        callback_attribute,
+    ):
+        service_one[callback_attribute] = [fake_uuid]
+        if endpoint == "main.received_text_messages_callback":
+            service_one["permissions"] = ["inbound_sms"]
+
+        api_error = HTTPError(
+            response=Mock(
+                status_code=503,
+                json=lambda: {
+                    "message": {
+                        "code": "callback_url_unresolvable",
+                        "url": ["Unable to resolve the callback URL. Please try again later."],
+                    }
+                },
+            )
+        )
+        mocker.patch(f"app.service_api_client.{api_method}", side_effect=api_error)
+
+        client_request.post(
+            endpoint,
+            service_id=service_one["id"],
+            _data={"url": "https://callback.example/updated", "bearer_token": "1234567890"},
+            _expected_status=500,
+        )
 
     @pytest.mark.parametrize(
         "endpoint",
@@ -566,6 +792,12 @@ class TestApiCallbacks:
                 "1234567890",
                 {"content": "a", "status_code": 404, "headers": {"a": "a"}},
                 "Check your service is running and not using a proxy we cannot access. Received 404 response",
+            ),
+            (
+                "https://test.redirect",
+                "1234567890",
+                {"content": "a", "status_code": 307, "headers": {"location": "https://example.com"}},
+                "Check your service is running and not using a proxy we cannot access. Received 307 response",
             ),
         ],
     )
