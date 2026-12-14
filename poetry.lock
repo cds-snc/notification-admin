@@ -1706,8 +1706,8 @@ werkzeug = "3.1.6"
 [package.source]
 type = "git"
 url = "https://github.com/cds-snc/notifier-utils.git"
-reference = "data-rates-notice-utils"
-resolved_reference = "78399fb1e0ae460254e72e5eef973b86b8cc59b1"
+reference = "54.2.1"
+resolved_reference = "8db1d851a9b96b86f071f9660dccc0079e620bb7"
 
 [[package]]
 name = "openpyxl"
@@ -2979,4 +2979,4 @@ testing = ["coverage (>=5.0.3)", "zope.event", "zope.testing"]
 [metadata]
 lock-version = "2.0"
 python-versions = "~3.12.7"
-content-hash = "26fbac4503ef9ea5c91b0402be3fc5ba9f0b088db363cc2bcd43c4efc0d40ce8"
+content-hash = "67640750d8473e7392fa469a51780da6e48bfba2de9b4d0a4f982988985f669e"
