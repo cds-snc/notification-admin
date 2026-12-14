@@ -598,9 +598,7 @@ class TestApiCallbacks:
             _expected_status=200,
         )
 
-        assert "The updated callback URL was rejected by the API." in normalize_spaces(
-            page.select_one(".error-message").text
-        )
+        assert "The updated callback URL was rejected by the API." in normalize_spaces(page.select_one(".error-message").text)
 
     @pytest.mark.parametrize(
         "status_code, message, expected_handled, expected_errors",
