@@ -435,7 +435,6 @@ class InvitedUser(JSONModel):
         "permissions",
         "status",
         "created_at",
-        "auth_type",
         "folder_permissions",
     }
 
@@ -451,7 +450,6 @@ class InvitedUser(JSONModel):
         service_id,
         email_address,
         permissions,
-        auth_type,
         folder_permissions,
     ):
         return cls(
@@ -460,7 +458,6 @@ class InvitedUser(JSONModel):
                 service_id,
                 email_address,
                 permissions,
-                auth_type,
                 folder_permissions,
             )
         )
@@ -518,14 +515,12 @@ class InvitedUser(JSONModel):
             self.service,
             self._from_user,
             self.email_address,
-            self.auth_type,
             self.status,
         ) == (
             other.id,
             other.service,
             other._from_user,
             other.email_address,
-            other.auth_type,
             other.status,
         )
 
@@ -537,7 +532,6 @@ class InvitedUser(JSONModel):
             "email_address": self.email_address,
             "status": self.status,
             "created_at": str(self.created_at),
-            "auth_type": self.auth_type,
             "folder_permissions": self.folder_permissions,
         }
         if permissions_as_string:

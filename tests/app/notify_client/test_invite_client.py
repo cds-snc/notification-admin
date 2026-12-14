@@ -23,19 +23,17 @@ def test_client_creates_invite(
                     "permissions",
                     "status",
                     "created_at",
-                    "auth_type",
                     "folder_permissions",
                 }
             )
         },
     )
 
-    invite_api_client.create_invite("12345", "67890", "test@example.com", {"send_messages"}, "sms_auth", [fake_uuid])
+    invite_api_client.create_invite("12345", "67890", "test@example.com", {"send_messages"}, [fake_uuid])
 
     mock_post.assert_called_once_with(
         url="/service/{}/invite".format("67890"),
         data={
-            "auth_type": "sms_auth",
             "email_address": "test@example.com",
             "from_user": "12345",
             "service": "67890",

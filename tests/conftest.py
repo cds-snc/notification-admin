@@ -3060,7 +3060,6 @@ def sample_invite(mocker, service_one, status="pending", permissions=None):
     service_id = service_one["id"]
     permissions = permissions or "view_activity,send_messages,manage_service,manage_api_keys"
     created_at = str(datetime.utcnow())
-    auth_type = "sms_auth"
     folder_permissions = []
 
     return invite_json(
@@ -3071,7 +3070,6 @@ def sample_invite(mocker, service_one, status="pending", permissions=None):
         permissions,
         created_at,
         status,
-        auth_type,
         folder_permissions,
     )
 
@@ -3083,7 +3081,6 @@ def create_sample_invite(service_id, from_user, status="pending", permissions=No
     service_id = service_id
     permissions = permissions or "view_activity,send_messages,manage_service,manage_api_keys"
     created_at = str(datetime.utcnow())
-    auth_type = "sms_auth"
     folder_permissions = []
 
     return invite_json(
@@ -3094,7 +3091,6 @@ def create_sample_invite(service_id, from_user, status="pending", permissions=No
         permissions,
         created_at,
         status,
-        auth_type,
         folder_permissions,
     )
 
@@ -3144,7 +3140,6 @@ def mock_get_invites_without_manage_permission(mocker, service_one, sample_invit
                 service_id=service_one["id"],
                 permissions="view_activity,send_messages,manage_api_keys",
                 created_at=str(datetime.utcnow()),
-                auth_type="sms_auth",
                 folder_permissions=[],
                 status="pending",
             )
