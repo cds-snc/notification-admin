@@ -3550,7 +3550,8 @@ def test_should_create_sms_template_without_downgrading_unicode_characters(
 @pytest.mark.parametrize(
     "posted_notice, expected_content",
     [
-        (None, "Hello\n\nData rates apply. Frais de données s'appliquent."),
+        (None, "Hello"),
+        ("en_fr", "Hello\n\nData rates apply. Frais de données s'appliquent."),
         ("fr_en", "Hello\n\nFrais de données s'appliquent. Data rates apply."),
         ("en", "Hello\n\nData rates apply."),
         ("fr", "Hello\n\nFrais de données s'appliquent."),
@@ -3606,7 +3607,7 @@ def test_create_sms_template_requires_data_rates_notice_with_full_url(
         ("Hello\n\nData rates apply. Frais de données s'appliquent.", "Hello", "en_fr"),
         ("Hello\n\nFrais de données s'appliquent. Data rates apply.", "Hello", "fr_en"),
         ("Hello ((name))", "Hello ((name))", "none"),
-        ("Go to https://canada.ca", "Go to https://canada.ca", "en_fr"),
+        ("Go to https://canada.ca", "Go to https://canada.ca", "none"),
     ],
 )
 def test_edit_sms_template_splits_data_rates_notice_from_content(
