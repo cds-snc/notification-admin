@@ -429,6 +429,24 @@ class Service(JSONModel):
     def default_branding_is_french(self):
         return self._dict["default_branding_is_french"]
 
+    @property
+    def default_header_type(self):
+        return self._dict.get("default_header_type") or (
+            "custom" if self.email_branding_id else ("gc_fr" if self.default_branding_is_french else "gc_en")
+        )
+
+    @property
+    def default_header_email_branding_id(self):
+        if self._dict.get("default_header_type") is not None:
+            return self._dict.get("default_header_email_branding_id")
+        return self.email_branding_id
+
+    @property
+    def default_header_name(self):
+        if self.default_header_type == "custom":
+            return email_branding_client.get_email_branding(self.default_header_email_branding_id)["email_branding"]["name"]
+        return _("FR-first - GC signature") if self.default_header_type == "gc_fr" else _("EN-first - GC signature")
+
     @cached_property
     def email_branding(self):
         if self.email_branding_id:

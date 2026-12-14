@@ -47,6 +47,7 @@ from werkzeug.datastructures import MultiDict
 from werkzeug.routing import RequestRedirect
 
 from app import cache
+from app.email_branding import template_header_options
 from app.models.enum.template_types import TemplateType
 from app.notify_client.organisations_api_client import organisations_client
 from app.notify_client.service_api_client import service_api_client
@@ -558,7 +559,7 @@ def get_template(
             jinja_path=debug_template_path,
             allow_html=(service.id in current_app.config["ALLOW_HTML_SERVICE_IDS"]),
             user_language=get_current_locale(current_app),
-            **get_email_logo_options(service),
+            **get_email_logo_options(service, template),
         )
     if "sms" == template["template_type"]:
         return SMSPreviewTemplate(
@@ -590,7 +591,19 @@ def get_template(
             )
 
 
-def get_email_logo_options(service):
+def get_email_logo_options(service, template=None):
+    if template is not None and current_app.config["FF_TEMPLATE_EMAIL_BRANDING"]:
+        if template.get("header_type") is not None:
+            options = {
+                "asset_domain": get_logo_cdn_domain(),
+                **template_header_options(template["header_type"], template.get("header_email_branding_id")),
+            }
+        else:
+            options = get_email_logo_options(service)
+        if template.get("footer_type") is not None:
+            options["show_footer"] = template["footer_type"] == "wordmark"
+        return options
+
     email_branding = service.email_branding
     if email_branding is None:
         return {

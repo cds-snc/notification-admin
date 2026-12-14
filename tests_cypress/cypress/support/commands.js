@@ -29,7 +29,8 @@ Cypress.Commands.add('a11yScan', (url, options = { a11y: true, htmlValidate: tru
         'https://blog.lastpass.com/2023/03/security-incident-update-recommended-actions/',
         'https://www.w3.org',
         'https://w3.org',
-        'laws-lois.justice.gc.ca'
+        'laws-lois.justice.gc.ca',
+        'tbs-sct.canada.ca' // returns 403 to automated requests
     ];
 
     if (url) {
