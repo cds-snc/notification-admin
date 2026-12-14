@@ -6,6 +6,8 @@ from unittest.mock import Mock, patch
 from urllib.parse import unquote
 
 import pytest
+from app.email_branding import branding_options
+from app.models.service import Service
 from app.utils import (
     Spreadsheet,
     documentation_url,
@@ -24,18 +26,111 @@ from app.utils import (
     printing_today_or_tomorrow,
     report_security_finding,
 )
+from bs4 import BeautifulSoup
 from flask import current_app, request
 from freezegun import freeze_time
+from notifications_utils.email_assets import email_asset_urls
 from pytest_mock import MockerFixture
 
 from app import format_datetime_relative
 from tests.conftest import (
     SERVICE_ONE_ID,
+    create_email_branding,
     create_reply_to_email_address,
     fake_uuid,
     set_config,
     template_json,
 )
+
+
+@pytest.mark.parametrize(
+    ("brand_type", "english_banner", "french_banner"),
+    [
+        ("fip_english", True, False),
+        ("both_english", True, False),
+        ("fip_french", False, True),
+        ("both_french", False, True),
+    ],
+)
+def test_branding_options_enable_goc_banner_for_fip_variants(brand_type, english_banner, french_banner):
+    branding = {
+        "brand_type": brand_type,
+        "colour": None,
+        "logo": None,
+        "text": None,
+        "name": None,
+        "alt_text_en": None,
+        "alt_text_fr": None,
+    }
+
+    options = branding_options(branding)
+
+    assert options["fip_banner_english"] is english_banner
+    assert options["fip_banner_french"] is french_banner
+
+
+@pytest.mark.parametrize("header_type", ["gc_en", "gc_fr", "custom", "none"])
+@pytest.mark.parametrize("footer_type", ["wordmark", "none"])
+def test_template_preview_renders_independent_branding(app_, service_one, mocker, header_type, footer_type):
+    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = True
+    mocker.patch(
+        "app.email_branding.email_branding_client.get_email_branding",
+        return_value=create_email_branding("template-logo"),
+    )
+    template = {
+        "template_type": "email",
+        "content": "Message body",
+        "subject": "Subject",
+        "header_type": header_type,
+        "header_email_branding_id": "template-logo" if header_type == "custom" else None,
+        "footer_type": footer_type,
+    }
+
+    with app_.test_request_context():
+        rendered = str(get_template(template, Service(service_one)))
+
+    assets = email_asset_urls(get_logo_cdn_domain())
+    assert (assets["gc-logo-en.png"] in rendered) is (header_type == "gc_en")
+    assert (assets["gc-logo-fr.png"] in rendered) is (header_type == "gc_fr")
+    assert ("example.png" in rendered) is (header_type == "custom")
+    assert (assets["canada-logo.png"] in rendered) is (footer_type == "wordmark")
+    assert "Message body" in rendered
+    if header_type == "custom":
+        page = BeautifulSoup(rendered, "html.parser")
+        logo = page.find("img", alt="Alt text english / Alt text french")
+        assert logo["src"] == f"https://{get_logo_cdn_domain()}/example.png"
+        assert "Alt text english" in rendered
+        assert "Alt text french" in rendered
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_template_preview_preserves_legacy_rendering_for_null_fields(app_, service_one, enabled):
+    template = {"template_type": "email", "content": "Body", "subject": "Subject"}
+    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = False
+    with app_.test_request_context():
+        legacy = str(get_template(template, Service(service_one)))
+    template.update(header_type=None, header_email_branding_id=None, footer_type=None)
+    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = enabled
+
+    with app_.test_request_context():
+        assert str(get_template(template, Service(service_one))) == legacy
+
+
+def test_template_preview_ignores_saved_branding_when_flag_disabled(app_, service_one):
+    app_.config["FF_TEMPLATE_EMAIL_BRANDING"] = False
+    template = {
+        "template_type": "email",
+        "content": "Body",
+        "subject": "Subject",
+        "header_type": "none",
+        "footer_type": "none",
+    }
+    with app_.test_request_context():
+        rendered = str(get_template(template, Service(service_one)))
+
+    assets = email_asset_urls(get_logo_cdn_domain())
+    assert assets["gc-logo-en.png"] in rendered
+    assert assets["canada-logo.png"] in rendered
 
 
 def _get_notifications_csv(

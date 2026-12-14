@@ -1042,6 +1042,9 @@ def mock_create_service_template(mocker, fake_uuid):
         parent_folder_id=None,
         template_category_id=None,
         use_custom_unsubscribe_url=None,
+        header_type=None,
+        header_email_branding_id=None,
+        footer_type=None,
     ):
         template = template_json(
             service_id=service,
@@ -1053,6 +1056,7 @@ def mock_create_service_template(mocker, fake_uuid):
             folder=parent_folder_id,
             template_category_id=template_category_id,
         )
+        template.update(header_type=header_type, header_email_branding_id=header_email_branding_id, footer_type=footer_type)
         return {"data": template}
 
     return mocker.patch("app.service_api_client.create_service_template", side_effect=_create)
@@ -1077,8 +1081,12 @@ def mock_update_service_template(mocker):
         template_category_id=None,
         text_direction_rtl=False,
         use_custom_unsubscribe_url=None,
+        header_type=None,
+        header_email_branding_id=None,
+        footer_type=None,
     ):
         template = template_json(service, id_, name, type_, content, subject, process_type, postage, template_category_id)
+        template.update(header_type=header_type, header_email_branding_id=header_email_branding_id, footer_type=footer_type)
         return {"data": template}
 
     return mocker.patch("app.service_api_client.update_service_template", side_effect=_update)

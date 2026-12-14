@@ -16,9 +16,35 @@ CACHED_TEMPLATE = json.dumps({"data": {"service": SERVICE_ONE_ID}}).encode()
 CACHED_TEMPLATE_VERSIONS = json.dumps({"data": [{"service": SERVICE_ONE_ID}, {"service": SERVICE_ONE_ID}]}).encode()
 
 
+@pytest.mark.parametrize("creating", [True, False])
+def test_template_client_sends_branding_selections(mocker, creating):
+    mocker.patch("app.notify_client.current_user", id="1")
+    client = ServiceAPIClient()
+    post = mocker.patch.object(client, "post")
+    selections = {"header_type": "none", "header_email_branding_id": None, "footer_type": "wordmark"}
+    if creating:
+        client.create_service_template("Name", "email", "Body", SERVICE_ONE_ID, **selections)
+    else:
+        client.update_service_template(str(FAKE_TEMPLATE_ID), "Name", "email", "Body", SERVICE_ONE_ID, **selections)
+
+    payload = post.call_args.args[1]
+    assert {key: payload[key] for key in selections} == selections
+
+
 @pytest.fixture(autouse=True)
 def mock_notify_client_check_inactive_service(mocker):
     mocker.patch("app.notify_client.NotifyAdminAPIClient.check_inactive_service")
+
+
+def test_template_client_updates_only_branding_selections(mocker):
+    mocker.patch("app.notify_client.current_user", id="1")
+    client = ServiceAPIClient()
+    post = mocker.patch.object(client, "post")
+    selections = {"header_type": "none", "header_email_branding_id": None, "footer_type": "wordmark"}
+
+    client.update_service_template_branding(SERVICE_ONE_ID, str(FAKE_TEMPLATE_ID), **selections)
+
+    post.assert_called_once_with(f"/service/{SERVICE_ONE_ID}/template/{FAKE_TEMPLATE_ID}", {**selections, "created_by": "1"})
 
 
 def test_client_posts_archived_true_when_deleting_template(mocker):
