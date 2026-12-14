@@ -603,6 +603,7 @@ def get_email_logo_options(service):
 
     return {
         "asset_domain": get_logo_cdn_domain(),
+        "branding_type": email_branding["brand_type"],
         "brand_colour": email_branding["colour"],
         "brand_logo": email_branding["logo"],
         "brand_text": email_branding["text"],

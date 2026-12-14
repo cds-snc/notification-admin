@@ -1296,9 +1296,43 @@ class PreviewBranding(StripWhitespaceForm):
     branding_style = HiddenFieldWithLanguageOptions("branding_style")
 
 
+def normalize_newlines(value):
+    return value.replace("\r\n", "\n") if isinstance(value, str) else value
+
+
 class ServiceUpdateEmailBranding(StripWhitespaceForm):
+    # Fields used by the FIP signature generator, saved so the signature can be edited later.
+    FIP_GENERATOR_FIELDS = ("text", "text_fr", "fip_symbol", "fip_lang_order")
+    # Uploading or generating a logo reloads the page, so keep what was entered in these fields.
+    # The generator fills in the alternative text from the brand text.
+    UPLOAD_CARRIED_FIELDS = (*FIP_GENERATOR_FIELDS, "alt_text_en", "alt_text_fr")
+
     name = StringField(_l("Name of brand"))
-    text = StringField(_l("Text"))
+    # `text` is the English brand text. Legacy brand types also show it next to the logo.
+    text = TextAreaField(
+        "EN",
+        filters=[normalize_newlines],
+        validators=[Length(max=255, message=_l("Must be 255 characters or fewer"))],
+    )
+    text_fr = TextAreaField(
+        "FR",
+        filters=[normalize_newlines],
+        validators=[Length(max=255, message=_l("Must be 255 characters or fewer"))],
+    )
+    fip_symbol = SelectField(
+        _l("Symbol"),
+        choices=[
+            ("flag", _l("Flag")),
+            ("arms", _l("Coat of arms, left aligned")),
+            ("arms-center", _l("Coat of arms, centered")),
+        ],
+        default="flag",
+    )
+    fip_lang_order = RadioField(
+        _l("Language order"),
+        choices=[("en", _l("English first")), ("fr", _l("French first"))],
+        default="en",
+    )
     colour = StringField(
         _l("Colour"),
         validators=[
@@ -1312,19 +1346,17 @@ class ServiceUpdateEmailBranding(StripWhitespaceForm):
     brand_type = RadioField(
         _l("Brand type"),
         choices=[
-            ("both_english", _l("English Government of Canada signature and custom logo")),
-            ("both_french", _l("French Government of Canada signature and custom logo")),
-            ("custom_logo", _l("Custom Logo")),
-            (
-                "custom_logo_with_background_colour",
-                _l("Custom Logo on a background colour"),
-            ),
+            ("fip", _l("Federal Identity Program")),
+            ("both_english", _l("English GC signature and custom logo")),
+            ("both_french", _l("French GC signature and custom logo")),
+            ("custom_logo", _l("Custom logo")),
+            ("custom_logo_with_background_colour", _l("Custom logo and background colour")),
             ("no_branding", _l("No branding")),
         ],
     )
     organisation = RadioField(_l("Select an organisation"), choices=[])
-    alt_text_en = StringField(_l("Alternative text for English logo"))
-    alt_text_fr = StringField(_l("Alternative text for French logo"))
+    alt_text_en = StringField("EN")
+    alt_text_fr = StringField("FR")
 
     def validate_name(form, name):
         op = request.form.get("operation")

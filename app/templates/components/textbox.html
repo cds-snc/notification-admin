@@ -180,7 +180,7 @@
         {% if localized_field.validators | length > 0 %}
           {% set error_msg = localized_field.validators[0].message %}
         {% endif %}
-        {{ textbox(localized_field, localized_field.label.text, width='w-full', data_error_msg=error_msg, lang=lang, testid=name + "-" + lang) }}
+        {{ textbox(localized_field, localized_field.label.text, width='w-full', data_error_msg=error_msg, lang=lang, testid=name + "-" + lang, **kwargs) }}
       {% endfor %}
     </div>
   </fieldset>
