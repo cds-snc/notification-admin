@@ -2061,6 +2061,14 @@ class GoLiveAboutNotificationsFormNoOrg(BaseGoLiveAboutNotificationsForm, GoLive
         super().__init__(*args, **kwargs)
 
 
+class ServiceHeaderForm(StripWhitespaceForm):
+    header = RadioField(
+        _l("Default header"),
+        choices=[],
+        validators=[DataRequired(message=_l("You must select an option to continue"))],
+    )
+
+
 class BrandingGOCForm(StripWhitespaceForm):
     """
     Form for selecting logo from GOC options
