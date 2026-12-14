@@ -481,14 +481,6 @@ class InvitedUser(JSONModel):
     def from_user(self):
         return User.from_id(self._from_user)
 
-    @property
-    def sms_auth(self):
-        return self.auth_type == "sms_auth"
-
-    @property
-    def email_auth(self):
-        return self.auth_type == "email_auth"
-
     @classmethod
     def from_token(cls, token):
         try:
