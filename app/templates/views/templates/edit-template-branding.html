@@ -10,6 +10,7 @@
 {% block maincolumn_content %}
   {{ page_header(_('Edit header and footer'), back_link=url_for('.view_template', service_id=current_service.id, template_id=template_id)) }}
   {% call form_wrapper(form=form, show_validation_summary=True, module='template-branding') %}
+    {{ form.hidden_tag() }}
     <div class="w-full md:w-3/4">
       <div class="mb-10">
         <div class="form-group mb-2{% if form.header.errors %} form-group-error{% endif %}">
