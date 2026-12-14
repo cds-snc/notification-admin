@@ -2061,6 +2061,19 @@ class GoLiveAboutNotificationsFormNoOrg(BaseGoLiveAboutNotificationsForm, GoLive
         super().__init__(*args, **kwargs)
 
 
+class TemplateBrandingForm(StripWhitespaceForm):
+    header = SelectField(
+        _l("Default header"),
+        choices=[],
+        validators=[DataRequired(message=_l("You must select an option to continue"))],
+    )
+    footer_type = RadioField(
+        _l("Footer"),
+        choices=[("wordmark", _l("Canada wordmark")), ("none", _l("Empty"))],
+        validators=[DataRequired(message=_l("You must select an option to continue"))],
+    )
+
+
 class ServiceHeaderForm(StripWhitespaceForm):
     header = RadioField(
         _l("Default header"),
