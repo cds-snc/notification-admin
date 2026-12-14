@@ -44,6 +44,7 @@ from app.email_branding import (
     header_preview_choices,
     header_selection,
     legacy_template_branding,
+    service_default_is_no_branding,
 )
 from app.extensions import redis_client
 from app.main import main
@@ -1224,6 +1225,12 @@ def _get_categories_and_prepare_form(template, template_type):
 def _new_template_branding(template_type):
     if template_type != "email" or not current_app.config["FF_TEMPLATE_EMAIL_BRANDING"]:
         return {}
+    if service_default_is_no_branding(current_service):
+        return {
+            "header_type": "none",
+            "header_email_branding_id": None,
+            "footer_type": "none",
+        }
     return {
         "header_type": current_service.default_header_type,
         "header_email_branding_id": current_service.default_header_email_branding_id,

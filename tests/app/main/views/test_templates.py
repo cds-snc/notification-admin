@@ -126,6 +126,53 @@ def test_create_email_template_saves_branding_through_preview(
 
 
 @pytest.mark.parametrize("preview", [False, True])
+def test_create_email_template_defaults_to_no_branding_without_footer(
+    app_,
+    client_request,
+    mock_get_template_categories,
+    mock_create_service_template,
+    mocker,
+    preview,
+    service_one,
+):
+    service_one.update(default_header_type="custom", default_header_email_branding_id="no-branding-id")
+    mocker.patch(
+        "app.email_branding.email_branding_client.get_email_branding",
+        return_value=create_email_branding(
+            "no-branding-id",
+            {"brand_type": "no_branding", "name": "no branding", "logo": None, "text": None},
+        ),
+    )
+    preview_store = mocker.patch("app.main.views.templates.set_preview_data")
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="email",
+            _data={
+                "name": "New email",
+                "subject": "Subject",
+                "template_content": "Body",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+                "process_type": TC_PRIORITY_VALUE,
+                "button_pressed": "preview" if preview else "save",
+            },
+        )
+        if preview:
+            saved = preview_store.call_args.args[0]
+            assert saved["header_type"] == "none"
+            assert saved["header_email_branding_id"] is None
+            assert saved["footer_type"] == "none"
+            mocker.patch("app.main.views.templates.get_preview_data", return_value=saved)
+            client_request.post(".preview_template", service_id=SERVICE_ONE_ID, _data={"button_pressed": "save"})
+
+    payload = mock_create_service_template.call_args.kwargs
+    assert payload["header_type"] == "none"
+    assert payload["header_email_branding_id"] is None
+    assert payload["footer_type"] == "none"
+
+
+@pytest.mark.parametrize("preview", [False, True])
 @pytest.mark.parametrize("header, footer", [("gc_fr", "none"), ("none", "wordmark"), ("1", "none")])
 def test_edit_email_template_preserves_branding(
     app_,

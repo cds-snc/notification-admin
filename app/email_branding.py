@@ -32,6 +32,14 @@ def header_selection(value):
     return {"header_type": "custom", "header_email_branding_id": value}
 
 
+def service_default_is_no_branding(service):
+    if service.default_header_type != "custom" or not service.default_header_email_branding_id:
+        return False
+
+    branding = email_branding_client.get_email_branding(service.default_header_email_branding_id)["email_branding"]
+    return branding["brand_type"] == "no_branding" and branding["name"] != "canada.ca-fr"
+
+
 def header_preview_choices(choices, asset_domain, brandings):
     assets = email_asset_urls(asset_domain)
     branding_by_id = {str(branding["id"]): branding for branding in brandings}
