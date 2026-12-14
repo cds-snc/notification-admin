@@ -3295,6 +3295,277 @@ def test_sms_template_data_rates_notice_disabled_REMOVE_FF(
     assert mock_create_service_template.call_args[0][2] == "Go to https://canada.ca"
 
 
+def test_create_sms_template_with_non_link_variable_shows_data_rates_confirmation(
+    client_request, mock_create_service_template, mock_get_template_categories, app_
+):
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        page = client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="sms",
+            _data={
+                "name": "new name",
+                "template_content": "Hello ((name)) and ((code))",
+                "data_rates_notice": "none",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+                "button_pressed": "save",
+            },
+            _expected_status=200,
+        )
+
+    assert page.h1.string.strip() == "Confirm these variables won’t contain links"
+    assert [el.text for el in page.select("p .placeholder")] == ["((name))", "((code))"]
+    assert page.select_one("select#data_rates_notice option[selected]")["value"] == "none"
+    assert page.select_one("select#data_rates_notice option[value='en']")["data-notice-text"] == "Data rates apply."
+    preview = page.select_one("#data-rates-notice-preview .sms-message-wrapper")
+    assert preview is not None
+    assert "Hello ((name)) and ((code))" in normalize_spaces(preview.text)
+    assert page.select_one("input[name=data_rates_confirmation_submitted]")["value"] == "true"
+    mock_create_service_template.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "posted_notice, expected_content",
+    [
+        ("none", "Hello ((name))"),
+        ("en", "Hello ((name))\n\nData rates apply."),
+    ],
+)
+def test_create_sms_template_data_rates_confirmation_saves(
+    client_request,
+    mock_create_service_template,
+    mock_get_template_categories,
+    app_,
+    posted_notice,
+    expected_content,
+):
+    data = {
+        "name": "new name",
+        "template_content": "Hello ((name))",
+        "template_category_id": TESTING_TEMPLATE_CATEGORY,
+        "button_pressed": "save",
+        "data_rates_confirmation_submitted": "true",
+        "data_rates_notice": posted_notice,
+    }
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="sms",
+            _data=data,
+            _expected_status=302,
+        )
+
+    assert mock_create_service_template.call_args[0][2] == expected_content
+
+
+def test_create_sms_template_with_variable_and_notice_skips_confirmation(
+    client_request, mock_create_service_template, mock_get_template_categories, app_
+):
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="sms",
+            _data={
+                "name": "new name",
+                "template_content": "Hello ((name))",
+                "data_rates_notice": "en",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+                "button_pressed": "save",
+            },
+            _expected_status=302,
+        )
+
+    assert mock_create_service_template.call_args[0][2] == "Hello ((name))\n\nData rates apply."
+
+
+def test_edit_sms_template_unchanged_variable_skips_data_rates_confirmation(
+    client_request,
+    mock_get_service_template,
+    mock_update_service_template,
+    mock_get_template_categories,
+    fake_uuid,
+    app_,
+):
+    mock_get_service_template.side_effect = lambda *args, **kwargs: {
+        "data": template_json(SERVICE_ONE_ID, fake_uuid, "Reminder", "sms", "Hello ((name))")
+    }
+
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        client_request.post(
+            ".edit_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _data={
+                "name": "Updated reminder",
+                "template_content": "Hi ((name))",
+                "data_rates_notice": "none",
+                "template_category_id": DEFAULT_TEMPLATE_CATEGORY_LOW,
+                "button_pressed": "save",
+            },
+            _expected_status=302,
+        )
+
+    mock_update_service_template.assert_called_once()
+
+
+def test_edit_sms_template_adding_variable_shows_data_rates_confirmation_after_breaking_change(
+    client_request,
+    mock_get_service_template,
+    mock_update_service_template,
+    mock_get_template_categories,
+    fake_uuid,
+    app_,
+):
+    mock_get_service_template.side_effect = lambda *args, **kwargs: {
+        "data": template_json(SERVICE_ONE_ID, fake_uuid, "Reminder", "sms", "Hello ((name))")
+    }
+
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        page = client_request.post(
+            ".edit_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _data={
+                "name": "Reminder",
+                "template_content": "Hello ((name)) ((code))",
+                "data_rates_notice": "none",
+                "template_category_id": DEFAULT_TEMPLATE_CATEGORY_LOW,
+                "confirm": "true",
+                "button_pressed": "save",
+            },
+            _expected_status=200,
+        )
+
+    assert page.h1.string.strip() == "Confirm these variables won’t contain links"
+    assert [el.text for el in page.select("p .placeholder")] == ["((name))", "((code))"]
+    assert page.select_one("input[name=confirm]")["value"] == "true"
+    mock_update_service_template.assert_not_called()
+
+
+def test_edit_sms_template_removing_notice_with_variable_shows_data_rates_confirmation(
+    client_request,
+    mock_get_service_template,
+    mock_update_service_template,
+    mock_get_template_categories,
+    fake_uuid,
+    app_,
+):
+    mock_get_service_template.side_effect = lambda *args, **kwargs: {
+        "data": template_json(SERVICE_ONE_ID, fake_uuid, "Reminder", "sms", "Hello ((name))\n\nData rates apply.")
+    }
+
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        page = client_request.post(
+            ".edit_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _data={
+                "name": "Reminder",
+                "template_content": "Hello ((name))",
+                "data_rates_notice": "none",
+                "template_category_id": DEFAULT_TEMPLATE_CATEGORY_LOW,
+                "button_pressed": "save",
+            },
+            _expected_status=200,
+        )
+
+    assert page.h1.string.strip() == "Confirm these variables won’t contain links"
+    assert [el.text for el in page.select("p .placeholder")] == ["((name))"]
+    mock_update_service_template.assert_not_called()
+
+
+def test_preview_sms_template_with_variable_confirms_only_on_save(
+    client_request,
+    mock_create_service_template,
+    mock_get_template_categories,
+    mocker,
+    app_,
+):
+    stored_preview = {}
+
+    def fake_set_preview(data, service_id, template_id=None):
+        stored_preview[(service_id, template_id)] = data
+
+    def fake_get_preview(service_id, template_id=None):
+        return dict(stored_preview.get((service_id, template_id), {}))
+
+    mocker.patch("app.main.views.templates.set_preview_data", side_effect=fake_set_preview)
+    mocker.patch("app.main.views.templates.get_preview_data", side_effect=fake_get_preview)
+
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        # Clicking Preview skips confirmation and redirects to preview page
+        client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="sms",
+            _data={
+                "name": "new name",
+                "template_content": "Hello ((name))",
+                "data_rates_notice": "none",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+                "button_pressed": "preview",
+            },
+            _expected_status=302,
+            _expected_redirect=url_for("main.preview_template", service_id=SERVICE_ONE_ID),
+        )
+
+        # Clicking Save on Preview shows confirmation page
+        page = client_request.post(
+            ".preview_template",
+            service_id=SERVICE_ONE_ID,
+            _data={"button_pressed": "save"},
+            _expected_status=200,
+        )
+        assert page.h1.string.strip() == "Confirm these variables won’t contain links"
+        assert [el.text for el in page.select("p .placeholder")] == ["((name))"]
+        mock_create_service_template.assert_not_called()
+
+        # Selecting a data rates note on confirmation page appends it and saves
+        client_request.post(
+            ".preview_template",
+            service_id=SERVICE_ONE_ID,
+            _data={
+                "button_pressed": "save",
+                "data_rates_confirmation_submitted": "true",
+                "data_rates_notice": "fr",
+            },
+            _expected_status=302,
+        )
+
+    assert mock_create_service_template.call_args[0][2] == "Hello ((name))\n\nFrais de données s'appliquent."
+
+
+# TODO: remove this test once FF_DATA_RATES_NOTICE is removed
+def test_create_sms_template_with_variable_confirmation_disabled_REMOVE_FF(
+    client_request, mock_create_service_template, mock_get_template_categories, app_
+):
+    with set_config(app_, "FF_DATA_RATES_NOTICE", False):
+        client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="sms",
+            _data={
+                "name": "new name",
+                "template_content": "Hello ((name))",
+                "data_rates_notice": "none",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+                "button_pressed": "save",
+            },
+            _expected_status=302,
+        )
+
+    assert mock_create_service_template.call_args[0][2] == "Hello ((name))"
+
+
 def test_should_show_message_before_redacting_template(
     client_request,
     mock_get_service_template,
