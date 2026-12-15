@@ -8,6 +8,7 @@ from dateutil import parser
 from flask import (
     Response,
     abort,
+    current_app,
     flash,
     jsonify,
     redirect,
@@ -31,6 +32,7 @@ from app import (
     job_api_client,
     notification_api_client,
 )
+from app.email_branding import TEMPLATE_BRANDING_FIELDS
 from app.main import main
 from app.notify_client.api_key_api_client import KEY_TYPE_TEST
 from app.template_previews import get_page_count_for_letter
@@ -51,6 +53,15 @@ from app.utils import (
 @user_has_permissions("view_activity", "send_messages")
 def view_notification(service_id, notification_id):
     notification = notification_api_client.get_notification(service_id, str(notification_id))
+    if (
+        current_app.config["FF_TEMPLATE_EMAIL_BRANDING"]
+        and notification["template"]["template_type"] == "email"
+        and any(field not in notification["template"] for field in TEMPLATE_BRANDING_FIELDS)
+    ):
+        template_version = current_service.get_template(notification["template"]["id"], notification["template"]["version"])
+        notification["template"].update(
+            {field: template_version[field] for field in TEMPLATE_BRANDING_FIELDS if field not in notification["template"]}
+        )
     notification["template"].update({"reply_to_text": notification["reply_to_text"]})
 
     personalisation = get_all_personalisation_from_notification(notification)

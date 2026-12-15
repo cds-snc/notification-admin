@@ -138,13 +138,17 @@
           }}
         {% endcall %}
         {% call settings_row(if_has_permission='email') %}
-          {% set txt = _('Email branding') %}
+          {% set txt = _('Default header') if config['FF_TEMPLATE_EMAIL_BRANDING'] else _('Email branding') %}
           {{ text_field(txt) }}
           {% set value = _('Your branding<br> ({})') %}
-          {{ text_field(value.format(current_service.email_branding_name)|safe if current_service.email_branding else _(current_service.email_branding_name)) }}
+          {% if config['FF_TEMPLATE_EMAIL_BRANDING'] %}
+            {{ text_field(current_service.default_header_name) }}
+          {% else %}
+            {{ text_field(value.format(current_service.email_branding_name)|safe if current_service.email_branding else _(current_service.email_branding_name)) }}
+          {% endif %}
           {{ edit_field(
             change_txt,
-            url_for('.view_branding_settings', service_id=current_service.id),
+            url_for('.service_header_settings' if config['FF_TEMPLATE_EMAIL_BRANDING'] else '.view_branding_settings', service_id=current_service.id),
             permissions=['manage_service'],
             attributes="data-testid=edit-email-branding",
             for=txt

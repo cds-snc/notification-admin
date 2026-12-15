@@ -44,6 +44,7 @@ from wtforms.validators import (
 from wtforms.widgets import CheckboxInput, ListWidget
 
 from app import current_service, format_thousands, format_thousands_localized
+from app.main.data_rates_notice import DataRatesNoticeFormMixin
 from app.main.validators import (
     Blocklist,
     CsvFileValidator,
@@ -885,7 +886,7 @@ class BaseTemplateFormWithCategory(BaseTemplateForm):
     )
 
 
-class SMSTemplateFormWithCategory(BaseTemplateFormWithCategory):
+class SMSTemplateFormWithCategory(DataRatesNoticeFormMixin, BaseTemplateFormWithCategory):
     def validate_template_content(self, field):
         if field.data and current_app.config.get("API_KEY_PREFIX", "") in field.data:
             raise ValidationError(_l("You cannot store API keys in a template."))
@@ -2059,6 +2060,27 @@ class GoLiveAboutNotificationsForm(BaseGoLiveAboutNotificationsForm, GoLiveAbout
 class GoLiveAboutNotificationsFormNoOrg(BaseGoLiveAboutNotificationsForm, GoLiveAboutServiceFormNoOrg):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+
+
+class TemplateBrandingForm(StripWhitespaceForm):
+    header = SelectField(
+        _l("Default header"),
+        choices=[],
+        validators=[DataRequired(message=_l("You must select an option to continue"))],
+    )
+    footer_type = RadioField(
+        _l("Footer"),
+        choices=[("wordmark", _l("Canada wordmark")), ("none", _l("Empty"))],
+        validators=[DataRequired(message=_l("You must select an option to continue"))],
+    )
+
+
+class ServiceHeaderForm(StripWhitespaceForm):
+    header = RadioField(
+        _l("Default header"),
+        choices=[],
+        validators=[DataRequired(message=_l("You must select an option to continue"))],
+    )
 
 
 class BrandingGOCForm(StripWhitespaceForm):
