@@ -543,7 +543,7 @@ def _add_callback_url_policy_errors(form, error):
     if not url_errors:
         return False
 
-    form.url.errors = [*form.url.errors, *url_errors]
+    form.url.errors = [" ".join([*form.url.errors, *url_errors])]
     return True
 
 

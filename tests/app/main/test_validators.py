@@ -309,6 +309,7 @@ def test_optional_integer_range_custom_message():
         ("metadata_address", "Enter a public URL. Callback URLs cannot point to private or internal addresses."),
         ("invalid_url", "Enter a valid HTTPS callback URL."),
         ("invalid_host", "Enter a valid HTTPS callback URL."),
+        ("unsupported_scheme", "Enter a valid HTTPS callback URL."),
         ("connection_failed", "This callback URL cannot be used. Check the URL and try again."),
     ],
 )
