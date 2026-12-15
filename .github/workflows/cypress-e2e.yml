@@ -179,6 +179,7 @@ jobs:
         cp api/.env .env
         echo 'API_HOST=http://localhost:6011' >> .env
         echo 'PORT=6012' >> .env
+        echo 'FF_DATA_RATES_NOTICE=true' >> .env
     
     - name: Make frontend version file
       run: make generate-version-file
