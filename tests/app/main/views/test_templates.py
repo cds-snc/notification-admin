@@ -3739,7 +3739,7 @@ def test_create_sms_template_with_non_link_variable_shows_data_rates_confirmatio
             _expected_status=200,
         )
 
-    assert page.h1.string.strip() == "Confirm these variables won’t contain links"
+    assert page.h1.string.strip() == "Confirm no links in variable"
     assert [el.text for el in page.select("p .placeholder")] == ["((name))", "((code))"]
     assert page.select_one("select#data_rates_notice option[selected]")["value"] == "none"
     assert page.select_one("select#data_rates_notice option[value='en']")["data-notice-text"] == "Data rates apply."
@@ -3868,10 +3868,58 @@ def test_edit_sms_template_adding_variable_shows_data_rates_confirmation_after_b
             _expected_status=200,
         )
 
-    assert page.h1.string.strip() == "Confirm these variables won’t contain links"
+    assert page.h1.string.strip() == "Confirm no links in variable"
     assert [el.text for el in page.select("p .placeholder")] == ["((name))", "((code))"]
     assert page.select_one("input[name=confirm]")["value"] == "true"
     mock_update_service_template.assert_not_called()
+
+
+def test_edit_sms_template_adding_link_variable_and_notice_saves_after_breaking_change(
+    client_request,
+    mock_get_service_template,
+    mock_update_service_template,
+    mock_get_template_categories,
+    fake_uuid,
+    app_,
+):
+    mock_get_service_template.side_effect = lambda *args, **kwargs: {
+        "data": template_json(SERVICE_ONE_ID, fake_uuid, "Reminder", "sms", "Hello")
+    }
+
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        breaking_page = client_request.post(
+            ".edit_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _data={
+                "name": "Reminder",
+                "template_content": "Hello ((url))",
+                "data_rates_notice": "en",
+                "template_category_id": DEFAULT_TEMPLATE_CATEGORY_LOW,
+                "button_pressed": "save",
+            },
+            _expected_status=200,
+        )
+
+        assert breaking_page.h1.string.strip() == "Confirm changes"
+        assert breaking_page.select_one("input[name=template_content]")["value"] == "Hello ((url))"
+        assert breaking_page.select_one("input[name=data_rates_notice]")["value"] == "en"
+
+        confirm_data = {
+            inp["name"]: inp["value"]
+            for inp in breaking_page.select("form input[type=hidden]")
+            if inp.get("name") and inp["name"] != "csrf_token"
+        }
+        client_request.post(
+            ".edit_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _data=confirm_data,
+            _expected_status=302,
+        )
+
+    assert mock_update_service_template.call_args[0][3] == "Hello ((url))\n\nData rates apply."
 
 
 def test_edit_sms_template_removing_notice_with_variable_shows_data_rates_confirmation(
@@ -3902,7 +3950,7 @@ def test_edit_sms_template_removing_notice_with_variable_shows_data_rates_confir
             _expected_status=200,
         )
 
-    assert page.h1.string.strip() == "Confirm these variables won’t contain links"
+    assert page.h1.string.strip() == "Confirm no links in variable"
     assert [el.text for el in page.select("p .placeholder")] == ["((name))"]
     mock_update_service_template.assert_not_called()
 
@@ -3950,7 +3998,7 @@ def test_preview_sms_template_with_variable_confirms_only_on_save(
             _data={"button_pressed": "save"},
             _expected_status=200,
         )
-        assert page.h1.string.strip() == "Confirm these variables won’t contain links"
+        assert page.h1.string.strip() == "Confirm no links in variable"
         assert [el.text for el in page.select("p .placeholder")] == ["((name))"]
         mock_create_service_template.assert_not_called()
 

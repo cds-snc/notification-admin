@@ -97,7 +97,7 @@
             <div class="form-group mt-4 mb-0{% if notice_field.errors %} form-group-error{% endif %}">
               <label class="form-label [anchor-name:--data-rates-notice-group]" for="{{ notice_field.id }}">{{ notice_field.label.text }}</label>
               <span id="{{ notice_field.id }}-hint" class="form-hint">
-                {{ _('Required when your message contains a link. The note is added to the end of your message.') }}
+                {{ _('Required for messages with links. Note added to end of message.') }}
               </span>
               {% if notice_field.errors %}
               <span class="error-message" data-module="track-error" data-error-type="{{ notice_field.errors[0] }}" data-error-label="{{ notice_field.name }}" id="{{ notice_field.name }}-error">

@@ -32,7 +32,10 @@
   {% call form_wrapper() %}
     <input type="hidden" name="name" value="{{ new_template.name }}" />
     <input type="hidden" name="subject" value="{{ new_template._subject or '' }}" />
-    <input type="hidden" name="template_content" value="{{ new_template.content }}" />
+    <input type="hidden" name="template_content" value="{{ form.editor_content if form.data_rates_notice is defined and form.data_rates_notice is not none else new_template.content }}" />
+    {% if form.data_rates_notice is defined and form.data_rates_notice is not none %}
+      <input type="hidden" name="data_rates_notice" value="{{ form.data_rates_notice.data }}" />
+    {% endif %}
     <input type="hidden" name="template_id" value="{{ new_template.id }}" />
 
     <input type="hidden" name="confirm" value="true" />

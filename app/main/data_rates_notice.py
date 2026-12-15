@@ -33,6 +33,10 @@ def get_data_rates_notice_choices():
     ] + [(DATA_RATES_NOTICE_NONE, _l("No data rates note"))]
 
 
+def _split_data_rates_notice(content):
+    return split_data_rates_notice((content or "").replace("\r\n", "\n"))
+
+
 def get_unconfirmed_link_variables(content, original_content=None):
     """Return placeholders requiring user confirmation that they will never contain a link.
 
@@ -44,7 +48,7 @@ def get_unconfirmed_link_variables(content, original_content=None):
     if not current_app.config.get("FF_DATA_RATES_NOTICE"):
         return []
 
-    body, notice_key = split_data_rates_notice(content)
+    body, notice_key = _split_data_rates_notice(content)
     if notice_key is not None:
         return []
 
@@ -55,7 +59,7 @@ def get_unconfirmed_link_variables(content, original_content=None):
     if original_content is None:
         return placeholders
 
-    original_body, original_notice_key = split_data_rates_notice(original_content)
+    original_body, original_notice_key = _split_data_rates_notice(original_content)
     original_placeholders = Field(original_body).placeholders
     notice_removed = original_notice_key is not None
     placeholders_added = any(placeholder not in original_placeholders for placeholder in placeholders)
@@ -96,7 +100,7 @@ class DataRatesNoticeFormMixin:
         # When the select was not submitted (initial page load, or a re-post of the full content),
         # split the notice out of the content.
         if not self.data_rates_notice.raw_data:
-            body, notice_key = split_data_rates_notice(self.template_content.data)
+            body, notice_key = _split_data_rates_notice(self.template_content.data)
             self.template_content.data = body
             if notice_key:
                 self.data_rates_notice.data = notice_key
@@ -116,7 +120,7 @@ class DataRatesNoticeFormMixin:
         if self.data_rates_notice is None:
             return True
         # Merge the notice into the content so it is saved and previewed as part of the message
-        body = split_data_rates_notice(self.template_content.data)[0]
+        body = _split_data_rates_notice(self.template_content.data)[0]
         self.template_content.data = add_data_rates_notice(body, self.data_rates_notice.data)
         return True
 
@@ -124,7 +128,7 @@ class DataRatesNoticeFormMixin:
     def editor_content(self):
         if self.data_rates_notice is None:
             return self.template_content.data
-        return split_data_rates_notice(self.template_content.data)[0]
+        return _split_data_rates_notice(self.template_content.data)[0]
 
     @property
     def has_data_rates_notice(self):

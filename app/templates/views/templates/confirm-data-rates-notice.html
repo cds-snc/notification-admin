@@ -5,13 +5,13 @@
 {% from "components/form.html" import form_wrapper %}
 
 {% block service_page_title %}
-  {{ _('Confirm these variables won’t contain links') }}
+  {{ _('Confirm no links in variable') }}
 {% endblock %}
 
 {% block maincolumn_content %}
 
   {{ page_header(
-    _('Confirm these variables won’t contain links'),
+    _('Confirm no links in variable'),
     back_link=back_link
   ) }}
 
@@ -20,14 +20,14 @@
       <div class="mb-gutter clear-both contain-floats">
         <p>
           {% if placeholders|length > 1 %}
-            {{ _('Your text message contains these variables:') }}
+            {{ _('Your message has these variables:') }}
           {% else %}
-            {{ _('Your text message contains this variable:') }}
+            {{ _('Your message has this variable:') }}
           {% endif %}
           {{ list_of_placeholders(placeholders) }}
         </p>
         <p>
-          {{ _('If any variable could contain a link, choose a data rates note.') }}
+          {{ _('If any variable may be a link, choose a data rates note. Recipients use mobile data when opening a link.') }}
         </p>
       </div>
 
@@ -45,7 +45,7 @@
         <div class="form-group{% if notice_field.errors %} form-group-error{% endif %}">
           <label class="form-label" for="{{ notice_field.id }}">{{ notice_field.label.text }}</label>
           <span id="{{ notice_field.id }}-hint" class="form-hint">
-            {{ _('Required when your message contains a link. The note is added to the end of your message.') }}
+            {{ _('Required for messages with links. Note added to end of message.') }}
           </span>
           {% if notice_field.errors %}
           <span class="error-message" data-module="track-error" data-error-type="{{ notice_field.errors[0] }}" data-error-label="{{ notice_field.name }}" id="{{ notice_field.name }}-error">
