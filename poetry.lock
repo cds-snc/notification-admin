@@ -2393,21 +2393,6 @@ pytest = ">=7.3.1"
 test = ["coverage (>=7.2.7)", "pytest-mock (>=3.10)"]
 
 [[package]]
-name = "pytest-forked"
-version = "1.7.5"
-description = "run tests in isolated forked subprocesses"
-optional = false
-python-versions = ">=3.10"
-groups = ["test"]
-files = [
-    {file = "pytest_forked-1.7.5-py3-none-any.whl", hash = "sha256:e9f3475fa0a42927f5e370d721de9c2d785616a06a4c506712d6cb8055e37c84"},
-    {file = "pytest_forked-1.7.5.tar.gz", hash = "sha256:00f2bee51612f29b8e6b81eed2c3b2975e824c2693394f5bdaf7a1369078ba5f"},
-]
-
-[package.dependencies]
-pytest = ">=7"
-
-[[package]]
 name = "pytest-mock"
 version = "3.15.1"
 description = "Thin-wrapper around the mock package for easier use with pytest"
@@ -2427,20 +2412,20 @@ dev = ["pre-commit", "pytest-asyncio", "tox"]
 
 [[package]]
 name = "pytest-xdist"
-version = "2.5.0"
-description = "pytest xdist plugin for distributed testing and loop-on-failing modes"
+version = "3.9.0"
+description = "pytest xdist plugin for distributed testing, most importantly across multiple CPUs"
 optional = false
-python-versions = ">=3.6"
+python-versions = ">=3.10"
 groups = ["test"]
 files = [
-    {file = "pytest-xdist-2.5.0.tar.gz", hash = "sha256:4580deca3ff04ddb2ac53eba39d76cb5dd5edeac050cb6fbc768b0dd712b4edf"},
-    {file = "pytest_xdist-2.5.0-py3-none-any.whl", hash = "sha256:6fe5c74fec98906deb8f2d2b616b5c782022744978e7bd4695d39c8f42d0ce65"},
+    {file = "pytest_xdist-3.9.0-py3-none-any.whl", hash = "sha256:e382b84c0dbd00d6183b03ca2e10a1f39778e0fadc9f36a50096417bbb577186"},
+    {file = "pytest_xdist-3.9.0.tar.gz", hash = "sha256:be6fc4abb8221993f209b7b10ff02a00c98c42b14cf891b917bd56910ac2d1c8"},
 ]
 
 [package.dependencies]
-execnet = ">=1.1"
-pytest = ">=6.2.0"
-pytest-forked = "*"
+execnet = ">=2.1"
+pluggy = ">=1.2"
+pytest = ">=7.0.0"
 
 [package.extras]
 psutil = ["psutil (>=3.0)"]
@@ -3353,4 +3338,4 @@ testing = ["coverage[toml]", "zope.event", "zope.testing"]
 [metadata]
 lock-version = "2.1"
 python-versions = "~3.12.7"
-content-hash = "50eae49c2882496fc9aabdbae41691b32c98837f48303586f409453dd75c23bd"
+content-hash = "9061f2b12ff1d32fa1fb0ecce55e099f6a9b28b6be527851b4dee7d5e312a667"
