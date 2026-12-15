@@ -435,7 +435,6 @@ class InvitedUser(JSONModel):
         "permissions",
         "status",
         "created_at",
-        "auth_type",
         "folder_permissions",
     }
 
@@ -451,7 +450,6 @@ class InvitedUser(JSONModel):
         service_id,
         email_address,
         permissions,
-        auth_type,
         folder_permissions,
     ):
         return cls(
@@ -460,7 +458,6 @@ class InvitedUser(JSONModel):
                 service_id,
                 email_address,
                 permissions,
-                auth_type,
                 folder_permissions,
             )
         )
@@ -483,14 +480,6 @@ class InvitedUser(JSONModel):
     @property
     def from_user(self):
         return User.from_id(self._from_user)
-
-    @property
-    def sms_auth(self):
-        return self.auth_type == "sms_auth"
-
-    @property
-    def email_auth(self):
-        return self.auth_type == "email_auth"
 
     @classmethod
     def from_token(cls, token):
@@ -518,14 +507,12 @@ class InvitedUser(JSONModel):
             self.service,
             self._from_user,
             self.email_address,
-            self.auth_type,
             self.status,
         ) == (
             other.id,
             other.service,
             other._from_user,
             other.email_address,
-            other.auth_type,
             other.status,
         )
 
@@ -537,7 +524,6 @@ class InvitedUser(JSONModel):
             "email_address": self.email_address,
             "status": self.status,
             "created_at": str(self.created_at),
-            "auth_type": self.auth_type,
             "folder_permissions": self.folder_permissions,
         }
         if permissions_as_string:

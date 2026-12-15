@@ -481,18 +481,7 @@ def test_new_invited_user_verifies_and_added_to_service(
     assert page.find("h1").text == "Dashboard"
 
 
-@pytest.mark.parametrize(
-    "user_auth_type, invite_auth_type",
-    [
-        # stale invites: the user upgraded their login method after the invite was sent
-        ("security_key_auth", "email_auth"),
-        ("security_key_auth", "sms_auth"),
-        ("sms_auth", "email_auth"),
-        # invites that would otherwise switch the user to another method
-        ("email_auth", "sms_auth"),
-        ("email_auth", "security_key_auth"),
-    ],
-)
+@pytest.mark.parametrize("user_auth_type", ["email_auth", "sms_auth", "security_key_auth"])
 @pytest.mark.parametrize("platform_admin", [False, True])
 @pytest.mark.parametrize("signed_in", [False, True])
 def test_existing_user_accepting_invite_does_not_change_auth_type(
@@ -506,7 +495,6 @@ def test_existing_user_accepting_invite_does_not_change_auth_type(
     mock_add_user_to_service,
     mocker,
     user_auth_type,
-    invite_auth_type,
     platform_admin,
     signed_in,
 ):
@@ -517,7 +505,6 @@ def test_existing_user_accepting_invite_does_not_change_auth_type(
     existing_user["mobile_number"] = "6502532222"
     service_one["permissions"].append("email_auth")
     sample_invite["email_address"] = existing_user["email_address"]
-    sample_invite["auth_type"] = invite_auth_type
 
     mocker.patch("app.invite_api_client.check_token", return_value=sample_invite)
     mocker.patch("app.user_api_client.get_user_by_email", return_value=existing_user)

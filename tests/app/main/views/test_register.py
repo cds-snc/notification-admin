@@ -393,7 +393,6 @@ def test_register_from_invite_with_existing_email_redirects_to_sign_in(
             "permissions": ["manage_users"],
             "status": "pending",
             "created_at": datetime.utcnow(),
-            "auth_type": "email_auth",
             "folder_permissions": [],
             "blocked": False,
         }
@@ -491,7 +490,6 @@ def test_register_from_invite(
             "permissions": ["manage_users"],
             "status": "pending",
             "created_at": datetime.utcnow(),
-            "auth_type": "email_auth",
             "folder_permissions": [],
             "blocked": True,
         }
@@ -541,7 +539,6 @@ def test_register_from_invite_when_user_registers_in_another_browser(
             "permissions": ["manage_users"],
             "status": "pending",
             "created_at": datetime.utcnow(),
-            "auth_type": "email_auth",
             "folder_permissions": [],
             "blocked": False,
         }
@@ -582,7 +579,6 @@ def test_register_from_email_auth_invite(
     app_,
 ):
     mock_login_user = mocker.patch("app.models.user.login_user")
-    sample_invite["auth_type"] = "email_auth"
     sample_invite["email_address"] = invite_email_address
     with client.session_transaction() as session:
         session["invited_user"] = sample_invite
@@ -638,7 +634,6 @@ def test_can_register_email_auth_without_phone_number(
     mock_create_event,
     mock_add_user_to_service,
 ):
-    sample_invite["auth_type"] = "email_auth"
     with client.session_transaction() as session:
         session["invited_user"] = sample_invite
 
@@ -661,7 +656,6 @@ def test_can_register_email_auth_without_phone_number(
 
 
 def test_register_from_invite_form_doesnt_show_mobile_number_field_if_email_auth(client, sample_invite, app_):
-    sample_invite["auth_type"] = "email_auth"
     with client.session_transaction() as session:
         session["invited_user"] = sample_invite
 
