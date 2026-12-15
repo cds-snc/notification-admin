@@ -107,6 +107,7 @@ class Config(object):
     # FEATURE FLAGS
     FF_CARETAKER = env.bool("FF_CARETAKER", False)
     FF_REPORT_API = env.bool("FF_REPORT_API", False)
+    FF_DATA_RATES_NOTICE = env.bool("FF_DATA_RATES_NOTICE", False)
     FF_TEMPLATE_EMAIL_BRANDING = env.bool("FF_TEMPLATE_EMAIL_BRANDING", False)
 
     # OTEL Configuration
@@ -282,6 +283,7 @@ class ProductionFF(Config):
     NO_BRANDING_ID = "0af93cf1-2c49-485f-878f-f3e662e651ef"
     GC_ORGANISATIONS_BUCKET_NAME = None
     FF_REPORT_API = False
+    FF_DATA_RATES_NOTICE = False
     FF_TEMPLATE_EMAIL_BRANDING = False
 
 
@@ -299,6 +301,7 @@ class Staging(Production):
     NOTIFY_LOG_LEVEL = "INFO"
     SYSTEM_STATUS_URL = "https://status.staging.notification.cdssandbox.xyz"
     NO_BRANDING_ID = "0af93cf1-2c49-485f-878f-f3e662e651ef"
+    FF_DATA_RATES_NOTICE = True
 
 
 class Scratch(Production):

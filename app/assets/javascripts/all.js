@@ -41,4 +41,5 @@ import "./main.js";
 import "./templateCategories.js";
 import "./templateContent.js";
 import "./smsCharacterInfo.js";
+import "./dataRatesNoticePreview.js";
 import "./reportFooter.js";
