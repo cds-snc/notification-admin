@@ -615,8 +615,7 @@ class TestApiCallbacks:
                 True,
                 [
                     "Existing form error",
-                    "The callback URL is not allowed.",
-                    "The callback destination must be public.",
+                    "The callback URL is not allowed. The callback destination must be public.",
                 ],
             ),
             (
