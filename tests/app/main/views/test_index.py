@@ -4,6 +4,7 @@ from app.main.forms import FieldWithLanguageOptions
 from app.utils import documentation_url
 from bs4 import BeautifulSoup
 from flask import current_app, url_for
+from notifications_utils.international_billing_rates import INTERNATIONAL_BILLING_RATES
 
 from tests.conftest import a11y_test, normalize_spaces, sample_uuid
 
@@ -173,11 +174,33 @@ def test_static_pages(
 
 
 def test_pricing_page_requires_platform_admin(
+    mocker,
     platform_admin_client,
     mock_get_organisation_by_domain,
 ):
+    mocker.patch("app.billing_api_client.get_international_sms_rates", return_value=[])
     response = platform_admin_client.get(url_for("main.pricing"))
     assert response.status_code == 200
+
+
+def test_pricing_page_shows_international_multipliers_from_api(
+    mocker,
+    platform_admin_client,
+    mock_get_organisation_by_domain,
+):
+    mocker.patch(
+        "app.billing_api_client.get_international_sms_rates",
+        return_value=[{"prefix": "44", "multiplier": 99, "valid_from": "2027-01-01T00:00:00"}],
+    )
+    response = platform_admin_client.get(url_for("main.pricing"))
+    page = BeautifulSoup(response.data.decode("utf-8"), "html.parser")
+    multiplier_by_prefix = {
+        row.select("td")[0].contents[0].strip(): row.select("td")[2].text.strip() for row in page.select("tbody tr")
+    }
+
+    assert multiplier_by_prefix["+44"] == "99x"
+    # Prefixes the API doesn't return yet fall back to the utils multiplier
+    assert multiplier_by_prefix["+33"] == "{}x".format(INTERNATIONAL_BILLING_RATES["33"]["billable_units"])
 
 
 @pytest.mark.parametrize(

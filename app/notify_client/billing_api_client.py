@@ -42,5 +42,8 @@ class BillingAPIClient(NotifyAdminAPIClient):
             },
         )
 
+    def get_international_sms_rates(self):
+        return self.get("/international-sms-rates")["data"]
+
 
 billing_api_client = BillingAPIClient()
