@@ -43,11 +43,8 @@
   {% endcall %}
   </div>
 
-  <details class="" data-testid="sms-parts-details">
-    <summary class="cursor-pointer font-bold text-blue-700 underline">
-      <h2 class="heading-medium inline">{{ _('What are parts?') }}</h2>
-    </summary>
-    <div class="details-body mt-4 pl-4">
+  <gcds-details details-title="{{ _('What are parts?') }}" data-testid="sms-parts-details">
+    <div>
       <p class="m-0">{{ _('Parts are a unit of measurement. Message size is measured in parts, like file size is measured in megabytes.') }}</p>
 
       <h3 class="heading-small mt-gutterHalf mb-0">{{ _('Parts count toward your sending limits') }}</h3>
@@ -71,7 +68,7 @@
         {{ _('Do not remove or replace accents to reduce parts. Instead, follow Best practices for text messages.') }}
       </p>
     </div>
-  </details>
+  </gcds-details>
 
   {# Shortening suggestions section (commented out — GSM character counting logic preserved in JS)
   <div id="sms-shorten-suggestions" class="mt-4 hidden">

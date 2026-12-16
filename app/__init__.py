@@ -820,7 +820,7 @@ def useful_headers_after_request(response):
             f"connect-src 'self'{vite_connect_src}{' ' + otlp_connect_src if otlp_connect_src else ''} *.google-analytics.com *.googletagmanager.com;"
             "object-src 'self';"
             f"style-src 'self' fonts.googleapis.com https://tagmanager.google.com https://fonts.googleapis.com 'unsafe-inline';"
-            f"font-src 'self' {asset_domain} fonts.googleapis.com fonts.gstatic.com *.gstatic.com data:;"
+            f"font-src 'self' {asset_domain} fonts.googleapis.com fonts.gstatic.com *.gstatic.com cdn.design-system.canada.ca data:;"
             f"img-src 'self' blob: {asset_domain} *.canada.ca *.cdssandbox.xyz *.google-analytics.com *.googletagmanager.com *.notifications.service.gov.uk *.gstatic.com data:;"  # noqa: E501
             "media-src 'self' *.alpha.canada.ca;"
             "frame-ancestors 'self';"

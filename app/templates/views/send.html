@@ -27,9 +27,8 @@
 
 
   <h2 class="heading-medium">{{ _('Create spreadsheet') }}</h2>
-  <details>
-      <summary>{{ _('For help, follow steps to create your spreadsheet') }}</summary>
-      <div class="details-body">
+  <gcds-details details-title="{{ _('For help, follow steps to create your spreadsheet') }}">
+    <div>
         <ol class="list list-custom space-y-gutter" style='--prefix: "{{_("Step")}}"' >
           <li>{{ _("GC Notify has created columns with headings for your variables. Copy and paste into your own empty spreadsheet or <a href={} download>download as an Excel file</a>.").format(url_for('.get_example_csv', service_id=current_service.id, template_id=template.id)) }}
             <div class="spreadsheet mt-gutterHalf">
@@ -50,8 +49,8 @@
           <li>{{ _("Add rows with information for each recipient.") }}</li>
           <li>{{ _("Name and save file.") }}</li>
         </ol>
-      </div>
-    </details>
+    </div>
+  </gcds-details>
   <h2 class="heading-medium">{{ _('Use your own spreadsheet') }}</h2>
 
   {% macro acronym(acronym, expanded) %}

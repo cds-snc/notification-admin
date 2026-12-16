@@ -73,7 +73,7 @@ def test_owasp_useful_headers_set(client, mocker, mock_get_service_and_organisat
         "connect-src 'self' *.google-analytics.com *.googletagmanager.com;"
         "object-src 'self';"
         f"style-src 'self' fonts.googleapis.com https://tagmanager.google.com https://fonts.googleapis.com 'unsafe-inline';"
-        f"font-src 'self' static.example.com fonts.googleapis.com fonts.gstatic.com *.gstatic.com data:;"
+        f"font-src 'self' static.example.com fonts.googleapis.com fonts.gstatic.com *.gstatic.com cdn.design-system.canada.ca data:;"
         f"img-src 'self' blob: static.example.com *.canada.ca *.cdssandbox.xyz *.google-analytics.com *.googletagmanager.com *.notifications.service.gov.uk *.gstatic.com data:;"  # noqa: E501
         "media-src 'self' *.alpha.canada.ca;"
         "frame-ancestors 'self';"
@@ -138,7 +138,7 @@ def test_headers_non_ascii_characters_are_replaced(
         "connect-src 'self' *.google-analytics.com *.googletagmanager.com;"
         "object-src 'self';"
         f"style-src 'self' fonts.googleapis.com https://tagmanager.google.com https://fonts.googleapis.com 'unsafe-inline';"
-        f"font-src 'self' static.example.com fonts.googleapis.com fonts.gstatic.com *.gstatic.com data:;"
+        f"font-src 'self' static.example.com fonts.googleapis.com fonts.gstatic.com *.gstatic.com cdn.design-system.canada.ca data:;"
         f"img-src 'self' blob: static.example.com *.canada.ca *.cdssandbox.xyz *.google-analytics.com *.googletagmanager.com *.notifications.service.gov.uk *.gstatic.com data:;"  # noqa: E501
         "media-src 'self' *.alpha.canada.ca;"
         "frame-ancestors 'self';"

@@ -30,7 +30,7 @@ let Actions = {
         cy.contains('h1', 'Dashboard').should('be.visible');
     },
     ExpandDetailsJoinService: () => {
-        Components.DetailsJoinService().click();
+        Components.DetailsJoinService().shadow().find('button').click();
     },
 
 };

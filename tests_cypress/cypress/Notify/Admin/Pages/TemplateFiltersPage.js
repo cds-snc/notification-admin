@@ -1,7 +1,7 @@
 // Parts of the page a user can interact with
 let Components = {
     Filter: () => cy.getByTestId('filter'),
-    FilterToggle: () => cy.getByTestId('filter-toggle'),
+    FilterToggle: () => cy.getByTestId('filter').shadow().find('button'),
     Templates: () => cy.getByTestId('template-row'),
     TypeFilter: () => cy.getByTestId('filter-types'),
     CategoryFilter: () => cy.getByTestId('filter-categories'),

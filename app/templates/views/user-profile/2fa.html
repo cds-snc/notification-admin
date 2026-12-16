@@ -19,9 +19,8 @@
   <div class="mt-12">
     {% call form_wrapper() %}
       {{ radios(form.auth_method, hint=_("Every time you sign in you will be asked for a second type of verification."), use_aria_labelledby=False, option_hints=hints, badge_options=badge_options, bordered=true) }}
-      <details>
-        <summary class="flex gap-10 py-2">{{ _("Not sure which method to choose? Learn more about 2FA") }}</summary>
-        <div class="details-body">
+      <gcds-details details-title="{{ _('Not sure which method to choose? Learn more about 2FA') }}">
+        <div>
           <p>
             {{ _('Two-step verification adds an extra layer of security to your account by requiring something in addition to your password when you sign in to Notify.') }}
             <br /><br />
@@ -47,7 +46,7 @@
           </ul>
 
         </div>
-      </details>
+      </gcds-details>
       {{ page_footer(_('Continue')) }}
     {% endcall %}
   </div>

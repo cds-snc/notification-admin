@@ -1,3 +1,6 @@
+/* GC Design System tokens and base styles for gcds-* web components */
+@import "@gcds-core/components/dist/gcds/gcds.css";
+
 @import "./components/tailwind.css";
 
 @import "./toolkit/shims.css";
