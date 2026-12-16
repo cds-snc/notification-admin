@@ -70,6 +70,40 @@ def test_service_header_settings_reuses_branding_records_from_list(
     mock_get_email_branding.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("lang", "design_standard_url", "coordinator_url"),
+    [
+        (
+            "en",
+            "https://www.canada.ca/en/treasury-board-secretariat/services/government-communications/design-standard.html",
+            "https://www.tbs-sct.canada.ca/ap/fip-pcim/coord-eng.asp",
+        ),
+        (
+            "fr",
+            "https://www.canada.ca/fr/secretariat-conseil-tresor/services/communications-gouvernementales/norme-graphique.html",
+            "https://www.tbs-sct.canada.ca/ap/fip-pcim/coord-fra.asp",
+        ),
+    ],
+)
+def test_service_header_settings_displays_fip_links_in_current_language(
+    app_,
+    client_request,
+    service_one,
+    mock_get_all_email_branding,
+    mock_get_email_branding,
+    lang,
+    design_standard_url,
+    coordinator_url,
+):
+    service_one["organisation"] = "organisation-id"
+
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(".service_header_settings", service_id=SERVICE_ONE_ID, _optional_args=f"?lang={lang}")
+
+    assert page.find("a", href=design_standard_url)
+    assert page.find("a", href=coordinator_url)
+
+
 @pytest.mark.parametrize("method", ["get", "post"])
 @pytest.mark.parametrize("header", ["none", "unavailable-logo"])
 def test_header_choice_preview_rejects_unavailable_headers(app_, client_request, mock_update_service, method, header):
