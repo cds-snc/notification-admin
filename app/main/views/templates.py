@@ -25,6 +25,11 @@ from notifications_utils import (
     SMS_CHAR_COUNT_LIMIT,
     TEMPLATE_NAME_CHAR_COUNT_LIMIT,
 )
+from notifications_utils.data_rates_notice import (
+    DATA_RATES_NOTICE_NONE,
+    add_data_rates_notice,
+    split_data_rates_notice,
+)
 from notifications_utils.email_assets import email_asset_urls
 from notifications_utils.formatters import nl2br
 from notifications_utils.recipients import first_column_headings
@@ -48,6 +53,10 @@ from app.email_branding import (
 )
 from app.extensions import redis_client
 from app.main import main
+from app.main.data_rates_notice import (
+    ConfirmDataRatesNoticeForm,
+    get_unconfirmed_link_variables,
+)
 from app.main.forms import (
     TC_PRIORITY_VALUE,
     AddEmailRecipientsForm,
@@ -142,8 +151,70 @@ def delete_preview_data(service_id, template_id=None):
     redis_client.delete(key)
 
 
-def get_char_limit_error_msg():
+def get_char_limit_error_msg(form=None, has_data_rates_notice=False):
+    # The data rates notice is not shown in the editor, so explain that it counts toward the limit
+    if has_data_rates_notice or getattr(form, "has_data_rates_notice", False):
+        return _("Too many characters. The data rates note counts toward the limit.")
     return _("Too many characters")
+
+
+def _get_sms_confirmation_hidden_fields(form, include_confirm=False):
+    fields = {
+        "name": form.name.data,
+        "template_content": form.editor_content,
+        "template_category_id": form.template_category_id.data,
+        "process_type": form.process_type.data,
+        "button_pressed": "save",
+    }
+    if form.template_category_other.data:
+        fields["template_category_other"] = form.template_category_other.data
+    if form.text_direction_rtl.data:
+        fields["text_direction_rtl"] = "y"
+    if include_confirm:
+        fields["confirm"] = "true"
+    return fields
+
+
+def _maybe_confirm_data_rates_notice(
+    *,
+    template_type,
+    content,
+    original_content,
+    back_link,
+    hidden_fields,
+    validate_csrf=False,
+):
+    """Return (response, selected_notice_key).
+
+    If SMS variable confirmation is required and not yet satisfied, returns a rendered
+    confirmation page response. Otherwise returns (None, selected_notice_key).
+    """
+    if template_type != "sms":
+        return None, None
+
+    placeholders = get_unconfirmed_link_variables(content, original_content=original_content)
+    if not placeholders:
+        return None, None
+
+    if request.form.get("data_rates_confirmation_submitted"):
+        confirm_form = ConfirmDataRatesNoticeForm()
+        is_valid = confirm_form.validate_on_submit() if validate_csrf else confirm_form.validate()
+        if is_valid:
+            return None, confirm_form.data_rates_notice.data
+    else:
+        confirm_form = ConfirmDataRatesNoticeForm(formdata=None, data_rates_notice=DATA_RATES_NOTICE_NONE)
+
+    return (
+        render_template(
+            "views/templates/confirm-data-rates-notice.html",
+            confirm_form=confirm_form,
+            placeholders=placeholders,
+            preview_template=str(get_template({"content": content, "template_type": "sms"}, current_service)),
+            hidden_fields=hidden_fields,
+            back_link=back_link,
+        ),
+        None,
+    )
 
 
 def get_limit_stats(notification_type, template=None):
@@ -466,6 +537,37 @@ def preview_template(service_id, template_id=None, sample_template_id=None):
                 )
 
         else:
+            original_content = None
+            if template.get("id") and template["template_type"] == "sms" and current_app.config.get("FF_DATA_RATES_NOTICE"):
+                if "original_content" in template:
+                    original_content = template["original_content"]
+                else:
+                    original_content = current_service.get_template_with_user_permission_or_403(template_id, current_user)[
+                        "content"
+                    ]
+
+            if sample_template_id:
+                preview_back_link = url_for(
+                    ".preview_template_sample", service_id=service_id, sample_template_id=sample_template_id
+                )
+            elif template_id:
+                preview_back_link = url_for(".preview_template", service_id=service_id, template_id=template_id)
+            else:
+                preview_back_link = url_for(".preview_template", service_id=service_id)
+
+            confirm_response, selected_notice = _maybe_confirm_data_rates_notice(
+                template_type=template["template_type"],
+                content=template["content"],
+                original_content=original_content,
+                back_link=preview_back_link,
+                hidden_fields={"button_pressed": "save"},
+                validate_csrf=True,
+            )
+            if confirm_response is not None:
+                return confirm_response
+            if selected_notice and selected_notice != DATA_RATES_NOTICE_NONE:
+                template["content"] = add_data_rates_notice(template["content"], selected_notice)
+
             try:
                 if template.get("id"):
                     service_api_client.update_service_template(
@@ -508,7 +610,9 @@ def preview_template(service_id, template_id=None, sample_template_id=None):
             except HTTPError as e:
                 if e.status_code == 400:
                     if "content" in e.message and any(["character count greater than" in x for x in e.message["content"]]):
-                        error_message = get_char_limit_error_msg()
+                        error_message = get_char_limit_error_msg(
+                            has_data_rates_notice=split_data_rates_notice(template["content"])[1] is not None
+                        )
                         flash(error_message)
                     elif "name" in e.message and any(["Template name must be less than" in x for x in e.message["name"]]):
                         error_message = (_("Template name must be less than {char_limit} characters")).format(
@@ -1081,21 +1185,21 @@ def add_service_template(service_id, template_type, template_folder_id=None):  #
             abort_403_if_not_admin_user()
         subject = form.subject.data if hasattr(form, "subject") else None
         branding = _new_template_branding(template_type)
+        preview_template_data = {
+            "name": form.name.data,
+            "content": form.template_content.data,
+            "template_content": form.template_content.data,
+            "subject": subject,
+            "template_type": template_type,
+            "id": None,
+            "process_type": form.process_type.data,
+            "folder": template_folder_id,
+            "template_category_id": form.template_category_id.data,
+            "text_direction_rtl": form.text_direction_rtl.data,
+            "from_page": request.form.get("from_page"),
+            **branding,
+        }
         if request.form.get("button_pressed") == "preview":
-            preview_template_data = {
-                "name": form.name.data,
-                "content": form.template_content.data,
-                "template_content": form.template_content.data,
-                "subject": subject,
-                "template_type": template_type,
-                "id": None,
-                "process_type": form.process_type.data,
-                "folder": template_folder_id,
-                "template_category_id": form.template_category_id.data,
-                "text_direction_rtl": form.text_direction_rtl.data,
-                "from_page": request.form.get("from_page"),
-                **branding,
-            }
             set_preview_data(preview_template_data, service_id)
             return redirect(
                 url_for(
@@ -1103,6 +1207,21 @@ def add_service_template(service_id, template_type, template_folder_id=None):  #
                     service_id=service_id,
                 )
             )
+        confirm_response, _selected_notice = _maybe_confirm_data_rates_notice(
+            template_type=template_type,
+            content=form.template_content.data,
+            original_content=None,
+            back_link=url_for(
+                ".add_service_template",
+                service_id=service_id,
+                template_type=template_type,
+                template_folder_id=template_folder_id,
+            ),
+            hidden_fields=_get_sms_confirmation_hidden_fields(form) if template_type == "sms" else {},
+        )
+        if confirm_response is not None:
+            set_preview_data(preview_template_data, service_id)
+            return confirm_response
         try:
             new_template = service_api_client.create_service_template(
                 form.name.data,
@@ -1143,7 +1262,7 @@ def add_service_template(service_id, template_type, template_folder_id=None):  #
                 and "content" in e.message
                 and any(["character count greater than" in x for x in e.message["content"]])
             ):
-                error_message = get_char_limit_error_msg()
+                error_message = get_char_limit_error_msg(form)
                 form.template_content.errors.extend([error_message])
             elif "name" in e.message and any(["Template name must be less than" in x for x in e.message["name"]]):
                 error_message = (_("Template name must be less than {char_limit} characters")).format(
@@ -1294,6 +1413,7 @@ def edit_template_branding(service_id, template_id):
 @user_has_permissions("manage_templates")
 def edit_service_template(service_id, template_id):
     template = current_service.get_template_with_user_permission_or_403(template_id, current_user)
+    original_template_content = template["content"]
     new_template_data = get_preview_data(service_id, template_id)
 
     if new_template_data.get("content"):
@@ -1321,6 +1441,7 @@ def edit_service_template(service_id, template_id):
         new_template_data = {
             "name": form.name.data,
             "content": form.template_content.data,
+            "original_content": original_template_content,
             "subject": subject,
             "template_type": template["template_type"],
             "id": template["id"],
@@ -1359,6 +1480,17 @@ def edit_service_template(service_id, template_id):
                     )
                 )
             else:
+                confirm_response, _selected_notice = _maybe_confirm_data_rates_notice(
+                    template_type=template["template_type"],
+                    content=form.template_content.data,
+                    original_content=original_template_content,
+                    back_link=url_for(".edit_service_template", service_id=service_id, template_id=template_id),
+                    hidden_fields=_get_sms_confirmation_hidden_fields(form, include_confirm=bool(request.form.get("confirm")))
+                    if template["template_type"] == "sms"
+                    else {},
+                )
+                if confirm_response is not None:
+                    return confirm_response
                 try:
                     service_api_client.update_service_template(
                         template_id,
@@ -1402,7 +1534,7 @@ def edit_service_template(service_id, template_id):
                 except HTTPError as e:
                     if e.status_code == 400:
                         if "content" in e.message and any(["character count greater than" in x for x in e.message["content"]]):
-                            error_message = get_char_limit_error_msg()
+                            error_message = get_char_limit_error_msg(form)
                             form.template_content.errors.extend([error_message])
                         elif "name" in e.message and any(["Template name must be less than" in x for x in e.message["name"]]):
                             error_message = (_("Template name must be less than {char_limit} characters")).format(
@@ -1956,24 +2088,40 @@ def create_from_sample_template(service_id, template_type, template_id, template
     if form.validate_on_submit():
         if form.process_type.data != TC_PRIORITY_VALUE:
             abort_403_if_not_admin_user()
+        preview_template_data = {
+            "name": form.name.data,
+            "content": form.template_content.data,
+            "template_content": form.template_content.data,
+            "subject": form.subject.data if hasattr(form, "subject") else None,
+            "template_type": template_type,
+            "id": None,
+            "process_type": form.process_type.data,
+            "folder": template_folder_id,
+            "template_category_id": form.template_category_id.data,
+            "text_direction_rtl": form.text_direction_rtl.data,
+            "from_page": "view_sample_template",
+            "sample_template_id": template_id,
+            **_new_template_branding(template_type),
+        }
         if request.form.get("button_pressed") == "preview":
-            preview_template_data = {
-                "name": form.name.data,
-                "content": form.template_content.data,
-                "template_content": form.template_content.data,
-                "subject": form.subject.data if hasattr(form, "subject") else None,
-                "template_type": template_type,
-                "id": None,
-                "process_type": form.process_type.data,
-                "folder": template_folder_id,
-                "template_category_id": form.template_category_id.data,
-                "text_direction_rtl": form.text_direction_rtl.data,
-                "from_page": "view_sample_template",
-                "sample_template_id": template_id,
-                **_new_template_branding(template_type),
-            }
             set_preview_data(preview_template_data, service_id, template_id)
             return redirect(url_for(".preview_template_sample", service_id=service_id, sample_template_id=template_id))
+        confirm_response, _selected_notice = _maybe_confirm_data_rates_notice(
+            template_type=template_type,
+            content=form.template_content.data,
+            original_content=None,
+            back_link=url_for(
+                ".create_from_sample_template",
+                service_id=service_id,
+                template_type=template_type,
+                template_id=template_id,
+                template_folder_id=template_folder_id,
+            ),
+            hidden_fields=_get_sms_confirmation_hidden_fields(form) if template_type == "sms" else {},
+        )
+        if confirm_response is not None:
+            set_preview_data(preview_template_data, service_id, template_id)
+            return confirm_response
         try:
             new_template = service_api_client.create_service_template(
                 form.name.data,
@@ -2014,7 +2162,7 @@ def create_from_sample_template(service_id, template_type, template_id, template
                 and "content" in e.message
                 and any(["character count greater than" in x for x in e.message["content"]])
             ):
-                error_message = get_char_limit_error_msg()
+                error_message = get_char_limit_error_msg(form)
                 form.template_content.errors.extend([error_message])
             elif "name" in e.message and any(["Template name must be less than" in x for x in e.message["name"]]):
                 error_message = (_("Template name must be less than {char_limit} characters")).format(

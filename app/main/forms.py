@@ -44,6 +44,7 @@ from wtforms.validators import (
 from wtforms.widgets import CheckboxInput, ListWidget
 
 from app import current_service, format_thousands, format_thousands_localized
+from app.main.data_rates_notice import DataRatesNoticeFormMixin
 from app.main.validators import (
     Blocklist,
     CsvFileValidator,
@@ -426,14 +427,13 @@ class RegisterUserFromInviteFormOptional(RegisterUserForm):
         super().__init__(
             service=invited_user.service,
             email_address=invited_user.email_address,
-            auth_type=invited_user.auth_type,
             name=guess_name_from_email_address(invited_user.email_address),
         )
 
     mobile_number = InternationalPhoneNumber(_l("Contact number"))
     service = HiddenField("service")
     email_address = HiddenField("email_address")
-    auth_type = HiddenField("auth_type", validators=[DataRequired()])
+    auth_type = HiddenField("auth_type", default="email_auth")
 
 
 class RegisterUserFromOrgInviteForm(StripWhitespaceForm):
@@ -479,14 +479,6 @@ class PermissionsForm(PermissionsAbstract):  # type: ignore
     # Use a generic label that will be updated in __init__
     folder_permissions = NestedCheckboxesField(_l("Folders this team member can see"))
 
-    login_authentication = RadioField(
-        _l("Sign in using"),
-        choices=[
-            ("sms_auth", _l("Text message code")),
-            ("email_auth", _l("Email code")),
-        ],
-    )
-
     @property
     def permissions(self):
         return {role for role in roles.keys() if self[role].data is True}
@@ -501,7 +493,6 @@ class PermissionsForm(PermissionsAbstract):  # type: ignore
             user_name=user.name,  # Pass the user name to the constructor
             **kwargs,
             **{role: user.has_permission_for_service(service_id, role) for role in roles.keys()},
-            login_authentication=user.auth_type,
         )
 
 
@@ -885,7 +876,7 @@ class BaseTemplateFormWithCategory(BaseTemplateForm):
     )
 
 
-class SMSTemplateFormWithCategory(BaseTemplateFormWithCategory):
+class SMSTemplateFormWithCategory(DataRatesNoticeFormMixin, BaseTemplateFormWithCategory):
     def validate_template_content(self, field):
         if field.data and current_app.config.get("API_KEY_PREFIX", "") in field.data:
             raise ValidationError(_l("You cannot store API keys in a template."))

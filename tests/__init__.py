@@ -396,7 +396,6 @@ def invite_json(
     permissions,
     created_at,
     status,
-    auth_type,
     folder_permissions,
 ):
     return {
@@ -407,7 +406,6 @@ def invite_json(
         "status": status,
         "permissions": permissions,
         "created_at": created_at,
-        "auth_type": auth_type,
         "folder_permissions": folder_permissions,
     }
 

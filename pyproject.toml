@@ -41,7 +41,8 @@ gunicorn = "22.0.0"
 itsdangerous = "2.2.0"  # pyup: <1.0.0
 marshmallow = "3.22.0"
 notifications-python-client = "12.1.0"
-notifications-utils = { git = "https://github.com/cds-snc/notification-utils.git", tag = "54.3.3" }
+# Replace with a release tag after cds-snc/notification-utils#453 is merged.
+notifications-utils = { git = "https://github.com/cds-snc/notifier-utils.git", tag="54.4.0"}
 pwnedpasswords = "2.0.0"
 pyexcel = "0.7.6"
 pyexcel-io = "0.6.8"
