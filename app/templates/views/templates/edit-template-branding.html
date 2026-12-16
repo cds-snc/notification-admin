@@ -3,7 +3,7 @@
 {% from "components/form.html" import form_wrapper %}
 {% from "components/page-footer.html" import page_footer %}
 {% from "components/select-input.html" import select_wrapper, select_input %}
-{% from "components/email-branding.html" import header_preview, fip_notice %}
+{% from "components/email-branding.html" import header_preview, fip_notice with context %}
 
 {% block service_page_title %}{{ _('Edit header and footer') }}{% endblock %}
 
