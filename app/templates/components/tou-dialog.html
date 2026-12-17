@@ -5,7 +5,7 @@
 
 {% macro tou_dialog() %}
 <dialog id="tou-dialog"
-  class="focus:outline-yellow overflow-y-scroll max-w-screen-lg p-0 flex flex-col w-full border-4 border-gray-300"
+  class="focus:outline-yellow overflow-y-scroll max-w-screen-lg p-0 hidden open:flex flex-col w-full border-4 border-gray-300"
   data-testid="tou-dialog" data-error-prefix="{{ _('Terms of use:') }}" data-error-msg="{{ error_msg }}" tabindex="0"
   aria-labelledby="tou-dialog-title" aria-modal="true" role="dialog">
   <div class="dialog-header bg-gray-200 flex items-baseline gap-gutter p-gutter py-2">
