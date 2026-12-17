@@ -11,6 +11,7 @@ from uuid import uuid4
 from zipfile import BadZipFile
 
 import pytest
+from app.main.views.send import daily_email_count, daily_sms_count
 from bs4 import BeautifulSoup
 from flask import url_for
 from notifications_python_client.errors import HTTPError
@@ -23,7 +24,6 @@ from notifications_utils.template import LetterImageTemplate, LetterPreviewTempl
 from xlrd.biffh import XLRDError
 from xlrd.xldate import XLDateAmbiguous, XLDateError, XLDateNegative, XLDateTooLarge
 
-from app.main.views.send import daily_email_count, daily_sms_count
 from tests import validate_route_permission, validate_route_permission_with_client
 from tests.conftest import (
     SERVICE_ONE_ID,
@@ -425,7 +425,7 @@ def test_upload_csv_file_with_errors_shows_check_page_with_errors(
             telephone,name
             +16502532222
         """,
-            ("Your spreadsheet is missing a column called ‘phone number’. " "Add the missing column."),
+            ("Your spreadsheet is missing a column called ‘phone number’. Add the missing column."),
             "Check there’s a column for each variable",
         ),
         (
@@ -433,7 +433,7 @@ def test_upload_csv_file_with_errors_shows_check_page_with_errors(
             phone number
             +16502532222
         """,
-            ("Your spreadsheet is missing a column called ‘name’. " "Add the missing column."),
+            ("Your spreadsheet is missing a column called ‘name’. Add the missing column."),
             "Check there’s a column for each variable",
         ),
         (
@@ -451,7 +451,7 @@ def test_upload_csv_file_with_errors_shows_check_page_with_errors(
             """
             phone number, name
         """,
-            ("Spreadsheets need at least 1 row with recipient information. " "Add a row for each recipient."),
+            ("Spreadsheets need at least 1 row with recipient information. Add a row for each recipient."),
             "Check there’s a column for each variable",
         ),
         (
@@ -531,9 +531,9 @@ def test_upload_csv_file_with_missing_columns_shows_error(
         (
             f"""
                 phone number, one, two, three
-                +16502532222, {'a' * 155}, {'a' * 155}, {'a' * 155}
-                +16502532222, {'a' * 613}, {'a' * 613}, {'a' * 613}
-                +16502532222, {'a' * 50}, {'a' * 50}, {'a' * 50}
+                +16502532222, {"a" * 155}, {"a" * 155}, {"a" * 155}
+                +16502532222, {"a" * 613}, {"a" * 613}, {"a" * 613}
+                +16502532222, {"a" * 50}, {"a" * 50}, {"a" * 50}
             """,
             "Maximum 612 characters. Some messages may be too long due to custom content.",
             "Added custom content exceeds the 612 character limit in 1 row",
@@ -542,9 +542,9 @@ def test_upload_csv_file_with_missing_columns_shows_error(
         (
             f"""
                 phone number, one, two, three
-                +16502532222, {'a' * 613}, {'a' * 613}, {'a' * 613}
-                +16502532222, {'a' * 619}, {'a' * 619}, {'a' * 619}
-                +16502532222, {'a' * 700}, {'a' * 700}, {'a' * 700}
+                +16502532222, {"a" * 613}, {"a" * 613}, {"a" * 613}
+                +16502532222, {"a" * 619}, {"a" * 619}, {"a" * 619}
+                +16502532222, {"a" * 700}, {"a" * 700}, {"a" * 700}
             """,
             "Maximum 612 characters. Some messages may be too long due to custom content.",
             "Added custom content exceeds the 612 character limit in 3 rows",
@@ -758,6 +758,238 @@ def test_upload_valid_csv_shows_preview_and_table(
             row = page.select("table tbody tr")[row_index]
             assert "id" not in row
             assert normalize_spaces(str(row.select("td")[index])) == cell
+
+
+def test_check_messages_ok_shows_template_attachments_and_scanning_warning(
+    client_request,
+    mocker,
+    mock_get_live_service,
+    mock_get_service_email_template_without_placeholders,
+    mock_get_users_by_service,
+    mock_get_service_statistics,
+    mock_get_template_statistics,
+    mock_get_job_doesnt_exist,
+    mock_get_jobs,
+    mock_s3_set_metadata,
+    fake_uuid,
+    service_one,
+    app_,
+    mock_get_template_attachments,
+):
+    with client_request.session_transaction() as session:
+        session["file_uploads"] = {fake_uuid: {"template_id": fake_uuid}}
+
+    mocker.patch("app.models.service.Service.has_permission", return_value=True)
+    mock_get_template_attachments.return_value = [
+        {"id": "file-1", "name": "guide.pdf", "status": "uploaded", "size": 1280},
+        {"id": "file-2", "name": "pending.pdf", "status": "pending_virus_scan", "size": 10},
+    ]
+
+    mocker.patch(
+        "app.main.views.send.s3download",
+        return_value="""
+        email address
+        first@example.com
+        second@example.com
+    """,
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        page = client_request.get(
+            "main.check_messages",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            upload_id=fake_uuid,
+            original_file_name="example.csv",
+        )
+
+    attachments_section = page.select_one("[data-testid='template-attachments-list']")
+    assert attachments_section is not None
+    assert page.select_one("[data-testid='template-attachments-warning']") is not None
+    assert "guide.pdf" in attachments_section.text
+    assert "pending.pdf" in attachments_section.text
+    size_labels = attachments_section.select("[data-testid='attachment-file-size']")
+    assert len(size_labels) == 2
+
+
+def test_check_messages_ok_hides_attachment_warning_when_all_uploaded(
+    client_request,
+    mocker,
+    mock_get_live_service,
+    mock_get_service_email_template_without_placeholders,
+    mock_get_users_by_service,
+    mock_get_service_statistics,
+    mock_get_template_statistics,
+    mock_get_job_doesnt_exist,
+    mock_get_jobs,
+    mock_s3_set_metadata,
+    fake_uuid,
+    app_,
+    mock_get_template_attachments,
+):
+    with client_request.session_transaction() as session:
+        session["file_uploads"] = {fake_uuid: {"template_id": fake_uuid}}
+
+    mocker.patch("app.models.service.Service.has_permission", return_value=True)
+    mock_get_template_attachments.return_value = [
+        {"id": "file-1", "name": "guide.pdf", "status": "uploaded", "size": 1280},
+        {"id": "file-2", "name": "terms.pdf", "status": "uploaded", "size": 2048},
+    ]
+
+    mocker.patch(
+        "app.main.views.send.s3download",
+        return_value="""
+        email address
+        first@example.com
+        second@example.com
+    """,
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        page = client_request.get(
+            "main.check_messages",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            upload_id=fake_uuid,
+            original_file_name="example.csv",
+        )
+
+    attachments_section = page.select_one("[data-testid='template-attachments-list']")
+    assert attachments_section is not None
+    assert page.select_one("[data-testid='template-attachments-warning']") is None
+    assert "guide.pdf" in attachments_section.text
+    assert "terms.pdf" in attachments_section.text
+
+
+def test_get_template_attachment_context_returns_empty_when_conditions_not_met(
+    client_request,
+    mocker,
+    mock_get_live_service,
+    mock_get_service_email_template_without_placeholders,
+    mock_get_users_by_service,
+    mock_get_service_statistics,
+    mock_get_template_statistics,
+    mock_get_job_doesnt_exist,
+    mock_get_jobs,
+    mock_s3_set_metadata,
+    fake_uuid,
+    app_,
+    mock_get_template_attachments,
+):
+    with client_request.session_transaction() as session:
+        session["file_uploads"] = {fake_uuid: {"template_id": fake_uuid}}
+
+    mocker.patch("app.models.service.Service.has_permission", return_value=False)
+    mock_get_template_attachments.return_value = [
+        {"id": "file-1", "name": "guide.pdf", "status": "uploaded", "size": 1280},
+    ]
+    mocker.patch(
+        "app.main.views.send.s3download",
+        return_value="""
+        email address
+        first@example.com
+    """,
+    )
+
+    page = client_request.get(
+        "main.check_messages",
+        service_id=SERVICE_ONE_ID,
+        template_id=fake_uuid,
+        upload_id=fake_uuid,
+        original_file_name="example.csv",
+    )
+
+    assert page.select_one("[data-testid='template-attachments-list']") is None
+
+
+def test_get_template_attachment_context_returns_empty_for_non_email_template(
+    client_request,
+    mocker,
+    mock_get_live_service,
+    mock_get_service_sms_template_without_placeholders,
+    mock_get_users_by_service,
+    mock_get_service_statistics,
+    mock_get_template_statistics,
+    mock_get_job_doesnt_exist,
+    mock_get_jobs,
+    mock_s3_set_metadata,
+    fake_uuid,
+    app_,
+    mock_get_template_attachments,
+):
+    with client_request.session_transaction() as session:
+        session["file_uploads"] = {fake_uuid: {"template_id": fake_uuid}}
+
+    mocker.patch("app.models.service.Service.has_permission", return_value=True)
+    mock_get_template_attachments.return_value = [
+        {"id": "file-1", "name": "guide.pdf", "status": "uploaded", "size": 1280},
+    ]
+    mocker.patch(
+        "app.main.views.send.s3download",
+        return_value="""
+        phone number
+        +16505551234
+    """,
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        page = client_request.get(
+            "main.check_messages",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            upload_id=fake_uuid,
+            original_file_name="example.csv",
+        )
+
+    assert page.select_one("[data-testid='template-attachments-list']") is None
+
+
+def test_get_template_attachment_context_excludes_deleted_and_virus_scan_failed(
+    client_request,
+    mocker,
+    mock_get_live_service,
+    mock_get_service_email_template_without_placeholders,
+    mock_get_users_by_service,
+    mock_get_service_statistics,
+    mock_get_template_statistics,
+    mock_get_job_doesnt_exist,
+    mock_get_jobs,
+    mock_s3_set_metadata,
+    fake_uuid,
+    app_,
+    mock_get_template_attachments,
+):
+    with client_request.session_transaction() as session:
+        session["file_uploads"] = {fake_uuid: {"template_id": fake_uuid}}
+
+    mocker.patch("app.models.service.Service.has_permission", return_value=True)
+    mock_get_template_attachments.return_value = [
+        {"id": "file-1", "name": "visible.pdf", "status": "uploaded", "size": 1280},
+        {"id": "file-2", "name": "gone.pdf", "status": "deleted", "size": 500},
+        {"id": "file-3", "name": "infected.pdf", "status": "virus_scan_failed", "size": 500},
+    ]
+    mocker.patch(
+        "app.main.views.send.s3download",
+        return_value="""
+        email address
+        first@example.com
+    """,
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        page = client_request.get(
+            "main.check_messages",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            upload_id=fake_uuid,
+            original_file_name="example.csv",
+        )
+
+    attachments_section = page.select_one("[data-testid='template-attachments-list']")
+    assert attachments_section is not None
+    assert "visible.pdf" in attachments_section.text
+    assert "gone.pdf" not in attachments_section.text
+    assert "infected.pdf" not in attachments_section.text
 
 
 def test_upload_valid_csv_only_sets_meta_if_filename_known(
@@ -1093,6 +1325,39 @@ def test_send_test_step_redirects_if_session_not_setup(
 
     with client_request.session_transaction() as session:
         assert session["recipient"] == expected_recipient
+
+
+def test_send_test_step_shows_template_attachments_and_scanning_warning(
+    client_request,
+    service_one,
+    fake_uuid,
+    app_,
+    mock_get_service_email_template,
+    mock_get_template_attachments,
+):
+    with client_request.session_transaction() as session:
+        session["recipient"] = "test@user.canada.ca"
+        session["placeholders"] = {}
+
+    service_one["permissions"].append("upload_document")
+    mock_get_template_attachments.return_value = [
+        {"id": "file-1", "name": "guide.pdf", "status": "uploaded", "size": 1280},
+        {"id": "file-2", "name": "pending.pdf", "status": "pending_virus_scan", "size": 10},
+    ]
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [service_one["id"]]):
+        page = client_request.get(
+            "main.send_test_step",
+            service_id=service_one["id"],
+            template_id=fake_uuid,
+            step_index=0,
+        )
+
+    attachments_section = page.select_one("[data-testid='template-attachments-list']")
+    assert attachments_section is not None
+    assert page.select_one("[data-testid='template-attachments-warning']") is not None
+    assert "guide.pdf" in attachments_section.text
+    assert "pending.pdf" in attachments_section.text
 
 
 def test_send_one_off_does_not_send_without_the_correct_permissions(
@@ -2070,7 +2335,7 @@ def test_download_example_csv(
         follow_redirects=True,
     )
     assert response.status_code == 200
-    assert response.get_data(as_text=True) == ("phone number,name,date\r\n" "6502532222,example,example\r\n")
+    assert response.get_data(as_text=True) == ("phone number,name,date\r\n6502532222,example,example\r\n")
     assert "text/csv" in response.headers["Content-Type"]
 
 
@@ -2253,6 +2518,72 @@ def test_can_start_letters_job(platform_admin_client, mock_create_job, service_o
     )
     assert response.status_code == 302
     assert "just_sent=yes" in response.location
+
+
+def test_start_job_does_not_send_now_if_schedule_only_and_no_time_chosen(
+    client_request,
+    mock_create_job,
+    mocker,
+    fake_uuid,
+):
+    mocker.patch("app.main.views.send.get_csv_metadata", return_value={"template_id": fake_uuid})
+
+    client_request.post(
+        "main.start_job",
+        service_id=SERVICE_ONE_ID,
+        upload_id=fake_uuid,
+        original_file_name="example.csv",
+        _data={"scheduled_for": "", "schedule_only": "true"},
+        _expected_redirect=url_for(
+            "main.check_messages",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            upload_id=fake_uuid,
+            original_file_name="example.csv",
+        ),
+    )
+
+    mock_create_job.assert_not_called()
+    with client_request.session_transaction() as session:
+        assert session["_flashes"] == [("message", "Choose a date and time to schedule the send.")]
+
+
+def test_start_job_returns_400_if_schedule_only_and_no_time_chosen_and_template_unknown(
+    client_request,
+    mock_create_job,
+    mocker,
+    fake_uuid,
+):
+    mocker.patch("app.main.views.send.get_csv_metadata", return_value={})
+
+    client_request.post(
+        "main.start_job",
+        service_id=SERVICE_ONE_ID,
+        upload_id=fake_uuid,
+        _data={"scheduled_for": "", "schedule_only": "true"},
+        _expected_status=400,
+    )
+
+    mock_create_job.assert_not_called()
+
+
+def test_start_job_schedules_if_schedule_only_and_time_chosen(
+    client_request,
+    mock_create_job,
+    mocker,
+    fake_uuid,
+):
+    mocker.patch("app.main.views.send.get_csv_metadata", return_value={"template_id": fake_uuid})
+
+    client_request.post(
+        "main.start_job",
+        service_id=SERVICE_ONE_ID,
+        upload_id=fake_uuid,
+        _data={"scheduled_for": "2026-11-18T15:00:00", "schedule_only": "true"},
+        _expected_status=302,
+    )
+
+    mock_create_job.assert_called_once_with(fake_uuid, SERVICE_ONE_ID, scheduled_for="2026-11-18T15:00:00")
 
 
 @pytest.mark.parametrize(
@@ -2676,6 +3007,104 @@ def test_check_messages_shows_too_many_email_messages_errors(
     # assert details == expected_msg
 
 
+def test_check_messages_column_errors_shows_template_attachments_and_scanning_warning(
+    client_request,
+    mocker,
+    mock_get_live_service,
+    mock_get_service_email_template_without_placeholders,
+    mock_get_users_by_service,
+    mock_get_service_statistics,
+    mock_get_template_statistics,
+    mock_get_job_doesnt_exist,
+    mock_get_jobs,
+    fake_uuid,
+    service_one,
+    app_,
+    mock_get_template_attachments,
+):
+    with client_request.session_transaction() as session:
+        session["file_uploads"] = {fake_uuid: {"template_id": fake_uuid}}
+
+    mocker.patch("app.models.service.Service.has_permission", return_value=True)
+    mock_get_template_attachments.return_value = [
+        {"id": "file-1", "name": "guide.pdf", "status": "uploaded", "size": 1280},
+        {"id": "file-2", "name": "pending.pdf", "status": "pending_virus_scan", "size": 10},
+    ]
+
+    mocker.patch(
+        "app.main.views.send.s3download",
+        return_value="""
+        name
+        Alice
+    """,
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        page = client_request.get(
+            "main.check_messages",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            upload_id=fake_uuid,
+            original_file_name="example.csv",
+            _test_page_title=False,
+        )
+
+    assert page.find("h1").text.strip() == "Check there’s a column for each variable"
+    attachments_section = page.select_one("[data-testid='template-attachments-list']")
+    assert attachments_section is not None
+    assert page.select_one("[data-testid='template-attachments-warning']") is not None
+    assert "guide.pdf" in attachments_section.text
+    assert "pending.pdf" in attachments_section.text
+
+
+def test_check_messages_column_errors_hides_attachment_warning_when_all_uploaded(
+    client_request,
+    mocker,
+    mock_get_live_service,
+    mock_get_service_email_template_without_placeholders,
+    mock_get_users_by_service,
+    mock_get_service_statistics,
+    mock_get_template_statistics,
+    mock_get_job_doesnt_exist,
+    mock_get_jobs,
+    fake_uuid,
+    app_,
+    mock_get_template_attachments,
+):
+    with client_request.session_transaction() as session:
+        session["file_uploads"] = {fake_uuid: {"template_id": fake_uuid}}
+
+    mocker.patch("app.models.service.Service.has_permission", return_value=True)
+    mock_get_template_attachments.return_value = [
+        {"id": "file-1", "name": "guide.pdf", "status": "uploaded", "size": 1280},
+        {"id": "file-2", "name": "terms.pdf", "status": "uploaded", "size": 2048},
+    ]
+
+    mocker.patch(
+        "app.main.views.send.s3download",
+        return_value="""
+        name
+        Alice
+    """,
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        page = client_request.get(
+            "main.check_messages",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            upload_id=fake_uuid,
+            original_file_name="example.csv",
+            _test_page_title=False,
+        )
+
+    attachments_section = page.select_one("[data-testid='template-attachments-list']")
+    assert attachments_section is not None
+    assert page.select_one("[data-testid='template-attachments-warning']") is None
+    assert "guide.pdf" in attachments_section.text
+    assert "terms.pdf" in attachments_section.text
+
+
 def test_check_messages_shows_trial_mode_error(
     client_request,
     mock_get_users_by_service,
@@ -2749,7 +3178,7 @@ def test_warns_if_file_sent_already(
     )
 
     assert normalize_spaces(page.select_one(".banner-dangerous").text) == (
-        "These messages have already been sent today " "If you need to re-send them, rename the file and upload it again."
+        "These messages have already been sent today If you need to re-send them, rename the file and upload it again."
     )
 
     mock_get_jobs.assert_called_once_with(SERVICE_ONE_ID, limit_days=0)
@@ -2793,6 +3222,56 @@ def test_check_messages_adds_sender_id_in_session_to_metadata(
         valid=True,
         original_file_name="example.csv",
     )
+
+
+def test_check_messages_adds_template_attachments_to_metadata(
+    client_request,
+    mocker,
+    mock_get_live_service,
+    mock_get_service_email_template_without_placeholders,
+    mock_get_users_by_service,
+    mock_get_service_statistics,
+    mock_get_template_statistics,
+    mock_get_job_doesnt_exist,
+    mock_get_jobs,
+    mock_s3_set_metadata,
+    mock_get_template_attachments,
+    fake_uuid,
+    app_,
+):
+    mocker.patch("app.main.views.send.s3download", return_value=("email address,\ntest@example.com"))
+    mocker.patch("app.models.service.Service.has_permission", return_value=True)
+    mock_get_template_attachments.return_value = [
+        {"id": "file-1", "name": "guide.pdf", "status": "uploaded", "size": 1280, "mime_type": "application/pdf"},
+    ]
+
+    with client_request.session_transaction() as session:
+        session["file_uploads"] = {fake_uuid: {"template_id": fake_uuid}}
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        client_request.get(
+            "main.check_messages",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            upload_id=fake_uuid,
+            original_file_name="example.csv",
+            _test_page_title=False,
+        )
+
+    call_kwargs = mock_s3_set_metadata.call_args[1]
+    assert call_kwargs["notification_count"] == 1
+    assert call_kwargs["template_id"] == fake_uuid
+    assert call_kwargs["valid"] is True
+    assert call_kwargs["original_file_name"] == "example.csv"
+    assert "template_attach_personalisation" in call_kwargs
+
+    import json
+
+    template_attach_personalisation = json.loads(call_kwargs["template_attach_personalisation"])
+    assert "_file_0" in template_attach_personalisation
+    assert template_attach_personalisation["_file_0"]["document"]["id"] == "file-1"
+    assert template_attach_personalisation["_file_0"]["document"]["filename"] == "guide.pdf"
+    assert template_attach_personalisation["_file_0"]["document"]["sending_method"] == "template_attach"
 
 
 def test_check_messages_shows_over_max_row_error(
@@ -2913,6 +3392,200 @@ def test_check_notification_shows_preview(
     )
 
 
+@pytest.mark.parametrize(
+    "template_mock, recipient, expected_send_button",
+    [
+        ("mock_get_service_template", "6502532223", "Send text message"),
+        ("mock_get_service_email_template", "test@example.com", "Send 1 email"),
+    ],
+)
+def test_check_notification_shows_scheduler(
+    request,
+    client_request,
+    service_one,
+    fake_uuid,
+    mock_get_template_statistics,
+    mock_get_limit_stats_send,
+    template_mock,
+    recipient,
+    expected_send_button,
+):
+    request.getfixturevalue(template_mock)
+    with client_request.session_transaction() as session:
+        session["recipient"] = recipient
+        session["placeholders"] = {
+            "name": "Jo",
+            "date": "today",
+            "thing": "car",
+            "phone number": recipient,
+            "email address": recipient,
+        }
+
+    page = client_request.get("main.check_notification", service_id=service_one["id"], template_id=fake_uuid)
+
+    assert page.select_one("input#scheduled_for[type=hidden]")["value"] == ""
+    assert normalize_spaces(page.select_one("#js-send-now-button").text) == expected_send_button
+    assert normalize_spaces(page.select_one("#js-send-later-button").text) == "Schedule for later"
+    # Must not submit the form (and send immediately) if the scheduler JS hasn't loaded
+    assert page.select_one("#js-send-later-button")["type"] == "button"
+    assert page.select_one("#js-schedule-send-at")["data-webpack-loader"] == "Scheduler"
+    assert normalize_spaces(page.select_one("#js-schedule-button").text) == "Schedule"
+    assert page.select_one("script[src*=scheduler]")
+
+    new_feature_banner = page.select_one("[data-new-feature=schedule-one-off-send]")
+    assert normalize_spaces(new_feature_banner.select_one("p").text) == (
+        "New: You can now schedule a message to one recipient for a later time."
+    )
+    assert new_feature_banner["data-lifespan"] == "2026-12-14"
+    assert new_feature_banner["data-position"] == "before"
+    assert "[anchor-name:--schedule-one-off-send]" in page.select_one("#js-send-later-button")["class"]
+
+
+@pytest.mark.parametrize(
+    "template_mock, template_type, recipient, expected_title",
+    [
+        ("mock_get_service_template", "sms", "6502532223", "You cannot send this text message today"),
+        ("mock_get_service_email_template", "email", "test@example.com", "You cannot send this email message today"),
+    ],
+)
+@pytest.mark.parametrize(
+    "daily_remaining, annual_remaining, expect_schedule_only",
+    [
+        (0, 990, True),  # at today's limit: can only schedule for a later day
+        (95, 990, False),  # fits in what's left of today
+        (0, 0, False),  # out of annual limit too: scheduling won't help
+    ],
+    ids=["at_daily_limit", "under_daily_limit", "at_annual_limit"],
+)
+def test_check_notification_opens_scheduler_when_at_daily_limit(
+    request,
+    mocker,
+    client_request,
+    service_one,
+    fake_uuid,
+    mock_get_template_statistics,
+    template_mock,
+    template_type,
+    recipient,
+    expected_title,
+    daily_remaining,
+    annual_remaining,
+    expect_schedule_only,
+):
+    request.getfixturevalue(template_mock)
+    type_stats = {
+        "annual": {"limit": 1000, "sent": 1000 - annual_remaining, "remaining": annual_remaining},
+        "daily": {"limit": 100, "sent": 100 - daily_remaining, "remaining": daily_remaining},
+    }
+    mocker.patch(
+        "app.main.views.send.notification_counts_client.get_limit_stats",
+        return_value={"email": type_stats, "sms": type_stats},
+    )
+    with client_request.session_transaction() as session:
+        session["recipient"] = recipient
+        session["placeholders"] = {
+            "name": "Jo",
+            "date": "today",
+            "thing": "car",
+            "phone number": recipient,
+            "email address": recipient,
+        }
+
+    page = client_request.get("main.check_notification", service_id=service_one["id"], template_id=fake_uuid)
+
+    schedule_later_content = page.find(attrs={"data-testid": "exceeds-daily-schedule-later"})
+    if expect_schedule_only:
+        assert normalize_spaces(schedule_later_content.select_one("h2").text) == expected_title
+        assert "Schedule this message for after" in normalize_spaces(schedule_later_content.text)
+        assert page.select_one("#js-send-now-button") is None
+        assert page.select_one("#js-send-later-button") is None
+        assert "hidden" not in page.select_one("#js-schedule-send-at").get("class", [])
+        assert "hidden" not in page.select_one("#js-schedule-button").get("class", [])
+        assert page.select_one("input[name=schedule_only]")["value"] == "true"
+        assert page.select_one("script[src*=scheduler]")
+    else:
+        assert schedule_later_content is None
+        assert page.select_one("input[name=schedule_only]") is None
+        assert page.select_one("#js-send-now-button") is not None
+        assert page.select_one("#js-send-later-button") is not None
+        assert "hidden" in page.select_one("#js-schedule-send-at")["class"]
+
+
+def test_check_notification_does_not_show_scheduler_during_tour(
+    client_request, service_one, fake_uuid, mock_get_service_template, mock_get_template_statistics, mock_get_limit_stats_send
+):
+    with client_request.session_transaction() as session:
+        session["recipient"] = "6502532223"
+        session["placeholders"] = {}
+
+    page = client_request.get("main.check_notification", service_id=service_one["id"], template_id=fake_uuid, help="2")
+
+    assert not page.select("#scheduled_for")
+    assert not page.select("#js-send-later-button")
+    assert not page.select("script[src*=scheduler]")
+    assert not page.select("[data-new-feature=schedule-one-off-send]")
+
+
+def test_check_notification_email_shows_template_attachments_and_scanning_warning(
+    client_request,
+    service_one,
+    fake_uuid,
+    app_,
+    mock_get_service_email_template_without_placeholders,
+    mock_get_template_statistics,
+    mock_get_limit_stats_send,
+    mock_get_template_attachments,
+):
+    with client_request.session_transaction() as session:
+        session["recipient"] = "person@example.com"
+        session["placeholders"] = {}
+
+    service_one["permissions"].append("upload_document")
+    mock_get_template_attachments.return_value = [
+        {"id": "file-1", "name": "guide.pdf", "status": "uploaded", "size": 1280},
+        {"id": "file-2", "name": "pending.pdf", "status": "pending_virus_scan", "size": 10},
+    ]
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [service_one["id"]]):
+        page = client_request.get("main.check_notification", service_id=service_one["id"], template_id=fake_uuid)
+
+    attachments_section = page.select_one("[data-testid='template-attachments-list']")
+    assert attachments_section is not None
+    assert page.select_one("[data-testid='template-attachments-warning']") is not None
+    assert "guide.pdf" in attachments_section.text
+    assert "pending.pdf" in attachments_section.text
+
+
+def test_check_notification_email_hides_attachment_warning_when_all_uploaded(
+    client_request,
+    service_one,
+    fake_uuid,
+    app_,
+    mock_get_service_email_template_without_placeholders,
+    mock_get_template_statistics,
+    mock_get_limit_stats_send,
+    mock_get_template_attachments,
+):
+    with client_request.session_transaction() as session:
+        session["recipient"] = "person@example.com"
+        session["placeholders"] = {}
+
+    service_one["permissions"].append("upload_document")
+    mock_get_template_attachments.return_value = [
+        {"id": "file-1", "name": "guide.pdf", "status": "uploaded", "size": 1280},
+        {"id": "file-2", "name": "terms.pdf", "status": "uploaded", "size": 2048},
+    ]
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        page = client_request.get("main.check_notification", service_id=service_one["id"], template_id=fake_uuid)
+
+    attachments_section = page.select_one("[data-testid='template-attachments-list']")
+    assert attachments_section is not None
+    assert page.select_one("[data-testid='template-attachments-warning']") is None
+    assert "guide.pdf" in attachments_section.text
+    assert "terms.pdf" in attachments_section.text
+
+
 def test_check_notification_sms_shows_limit_rows_without_links(
     client_request,
     service_one,
@@ -2920,15 +3593,13 @@ def test_check_notification_sms_shows_limit_rows_without_links(
     mock_get_service_template,
     mock_get_template_statistics,
     mock_get_limit_stats_send,
-    app_,
 ):
-    """Daily and yearly remaining rows appear for SMS without request-increase links when FF is enabled."""
+    """Daily and yearly remaining rows appear for SMS without request-increase links."""
     with client_request.session_transaction() as session:
         session["recipient"] = "6502532223"
         session["placeholders"] = {}
 
-    with set_config(app_, "FF_USE_BILLABLE_UNITS", True):
-        page = client_request.get("main.check_notification", service_id=service_one["id"], template_id=fake_uuid)
+    page = client_request.get("main.check_notification", service_id=service_one["id"], template_id=fake_uuid)
 
     sms_info = page.select_one("[data-testid='sms-sending-info']")
     assert sms_info is not None, "sms-sending-info block should be present for SMS templates"
@@ -2942,67 +3613,40 @@ def test_check_notification_sms_shows_limit_rows_without_links(
     assert not sms_info.select("[data-testid='rms-yearly-link']")
 
 
-def test_check_notification_sms_shows_message_count_when_ff_enabled(
+def test_check_notification_sms_shows_message_count(
     client_request,
     service_one,
     fake_uuid,
     mock_get_service_template,
     mock_get_template_statistics,
     mock_get_limit_stats_send,
-    app_,
 ):
-    """Count chip only appears when FF_USE_BILLABLE_UNITS is enabled."""
+    """Count chip appears for SMS templates."""
     with client_request.session_transaction() as session:
         session["recipient"] = "6502532223"
         session["placeholders"] = {}
 
-    with set_config(app_, "FF_USE_BILLABLE_UNITS", True):
-        page = client_request.get("main.check_notification", service_id=service_one["id"], template_id=fake_uuid)
+    page = client_request.get("main.check_notification", service_id=service_one["id"], template_id=fake_uuid)
 
     count_el = page.select_one("[data-testid='sms-message-count']")
     assert count_el is not None
     assert "text message" in count_el.text
 
 
-def test_check_notification_sms_hides_message_count_when_ff_disabled(
+def test_check_notification_sms_button_text(
     client_request,
     service_one,
     fake_uuid,
     mock_get_service_template,
     mock_get_template_statistics,
     mock_get_limit_stats_send,
-    app_,
 ):
-    """Count chip and limit rows are hidden when FF_USE_BILLABLE_UNITS is disabled."""
+    """Button says 'Send text message' (no count)."""
     with client_request.session_transaction() as session:
         session["recipient"] = "6502532223"
         session["placeholders"] = {}
 
-    with set_config(app_, "FF_USE_BILLABLE_UNITS", False):
-        page = client_request.get("main.check_notification", service_id=service_one["id"], template_id=fake_uuid)
-
-    assert not page.select("[data-testid='sms-message-count']")
-    assert not page.select("[data-testid='sms-sending-info']")
-    # Button falls back to old label when FF is off
-    assert page.select_one("button[type=submit]").text.strip() == "Send 1 text message"
-
-
-def test_check_notification_sms_button_text_with_ff_enabled(
-    client_request,
-    service_one,
-    fake_uuid,
-    mock_get_service_template,
-    mock_get_template_statistics,
-    mock_get_limit_stats_send,
-    app_,
-):
-    """Button says 'Send text message' (no count) when FF_USE_BILLABLE_UNITS is on."""
-    with client_request.session_transaction() as session:
-        session["recipient"] = "6502532223"
-        session["placeholders"] = {}
-
-    with set_config(app_, "FF_USE_BILLABLE_UNITS", True):
-        page = client_request.get("main.check_notification", service_id=service_one["id"], template_id=fake_uuid)
+    page = client_request.get("main.check_notification", service_id=service_one["id"], template_id=fake_uuid)
 
     assert page.select_one("button[type=submit]").text.strip() == "Send text message"
 
@@ -3078,6 +3722,220 @@ def test_send_notification_submits_data(
         recipient=recipient,
         personalisation=expected_personalisation,
         sender_id=None,
+        scheduled_for=None,
+    )
+
+
+@pytest.mark.parametrize("scheduled_for, expected_scheduled_for", [("", None), ("2026-11-18T15:00:00", "2026-11-18T15:00:00")])
+def test_send_notification_submits_scheduled_for(
+    client_request,
+    fake_uuid,
+    mock_send_notification,
+    mock_get_service_template,
+    scheduled_for,
+    expected_scheduled_for,
+):
+    with client_request.session_transaction() as session:
+        session["recipient"] = "6502532223"
+        session["placeholders"] = {"name": "Jo"}
+
+    client_request.post(
+        "main.send_notification",
+        service_id=SERVICE_ONE_ID,
+        template_id=fake_uuid,
+        _data={"scheduled_for": scheduled_for},
+        _expected_redirect=url_for(
+            ".view_notification",
+            service_id=SERVICE_ONE_ID,
+            notification_id=fake_uuid,
+            just_sent=True,
+        ),
+    )
+
+    mock_send_notification.assert_called_once_with(
+        SERVICE_ONE_ID,
+        template_id=fake_uuid,
+        recipient="6502532223",
+        personalisation={"name": "Jo"},
+        sender_id=None,
+        scheduled_for=expected_scheduled_for,
+    )
+
+
+@pytest.mark.parametrize(
+    "api_message",
+    [
+        "scheduled_for datetime cannot be in the past",
+        "scheduled_for datetime can only be up to 96 hours in the future",
+    ],
+)
+def test_send_notification_redirects_back_with_error_if_scheduled_for_is_invalid(
+    client_request,
+    fake_uuid,
+    mocker,
+    mock_get_service_template,
+    api_message,
+):
+    response = mocker.Mock(status_code=400)
+    response.json.return_value = {"result": "error", "message": api_message}
+    mocker.patch("app.notification_api_client.send_notification", side_effect=HTTPError(response=response))
+
+    with client_request.session_transaction() as session:
+        session["recipient"] = "6502532223"
+        session["placeholders"] = {"name": "Jo"}
+
+    client_request.post(
+        "main.send_notification",
+        service_id=SERVICE_ONE_ID,
+        template_id=fake_uuid,
+        _data={"scheduled_for": "2026-11-18T15:00:00"},
+        _expected_redirect=url_for(
+            "main.check_notification",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+        ),
+    )
+
+    with client_request.session_transaction() as session:
+        # Kept so the user can pick a new time and try again
+        assert session["recipient"] == "6502532223"
+        assert session["placeholders"] == {"name": "Jo"}
+        assert session["_flashes"] == [("message", "The send time must be in the future. Choose a new time.")]
+
+
+def test_send_notification_does_not_send_now_if_schedule_only_and_no_time_chosen(
+    client_request,
+    fake_uuid,
+    mock_send_notification,
+    mock_get_service_template,
+):
+    with client_request.session_transaction() as session:
+        session["recipient"] = "6502532223"
+        session["placeholders"] = {"name": "Jo"}
+
+    client_request.post(
+        "main.send_notification",
+        service_id=SERVICE_ONE_ID,
+        template_id=fake_uuid,
+        _data={"scheduled_for": "", "schedule_only": "true"},
+        _expected_redirect=url_for(
+            "main.check_notification",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+        ),
+    )
+
+    mock_send_notification.assert_not_called()
+    with client_request.session_transaction() as session:
+        # Kept so the user can pick a time and try again
+        assert session["recipient"] == "6502532223"
+        assert session["placeholders"] == {"name": "Jo"}
+        assert session["_flashes"] == [("message", "Choose a date and time to schedule the send.")]
+
+
+def test_send_notification_schedules_if_schedule_only_and_time_chosen(
+    client_request,
+    fake_uuid,
+    mock_send_notification,
+    mock_get_service_template,
+):
+    with client_request.session_transaction() as session:
+        session["recipient"] = "6502532223"
+        session["placeholders"] = {"name": "Jo"}
+
+    client_request.post(
+        "main.send_notification",
+        service_id=SERVICE_ONE_ID,
+        template_id=fake_uuid,
+        _data={"scheduled_for": "2026-11-18T15:00:00", "schedule_only": "true"},
+        _expected_status=302,
+    )
+
+    assert mock_send_notification.call_args.kwargs["scheduled_for"] == "2026-11-18T15:00:00"
+
+
+def test_send_notification_includes_template_attachments_in_personalisation(
+    client_request,
+    service_one,
+    fake_uuid,
+    app_,
+    mock_send_notification,
+    mock_get_service_email_template,
+    mock_get_template_attachments,
+):
+    service_one["permissions"].append("upload_document")
+    mock_get_template_attachments.return_value = [
+        {"id": "file-1", "name": "guide.pdf", "mime_type": "application/pdf", "status": "uploaded", "size": 1280},
+        {"id": "file-2", "name": "pending.pdf", "mime_type": "application/pdf", "status": "pending_virus_scan", "size": 512},
+    ]
+
+    with client_request.session_transaction() as session:
+        session["recipient"] = "test@example.com"
+        session["placeholders"] = {"email address": "test@example.com"}
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [service_one["id"]]):
+        client_request.post("main.send_notification", service_id=service_one["id"], template_id=fake_uuid)
+
+    # Only the uploaded file should be injected; pending_virus_scan is skipped.
+    mock_send_notification.assert_called_once_with(
+        service_one["id"],
+        template_id=fake_uuid,
+        recipient="test@example.com",
+        personalisation={
+            "email address": "test@example.com",
+            "_file_0": {
+                "document": {
+                    "id": "file-1",
+                    "filename": "guide.pdf",
+                    "mime_type": "application/pdf",
+                    "file_size": 1280,
+                    "sending_method": "template_attach",
+                },
+            },
+        },
+        sender_id=None,
+        scheduled_for=None,
+    )
+
+
+def test_send_notification_includes_template_attachments_for_any_service(
+    client_request,
+    service_one,
+    fake_uuid,
+    app_,
+    mock_send_notification,
+    mock_get_service_email_template,
+    mock_get_template_attachments,
+):
+    service_one["permissions"].append("upload_document")
+    mock_get_template_attachments.return_value = [
+        {"id": "file-1", "name": "guide.pdf", "mime_type": "application/pdf", "status": "uploaded", "size": 1280},
+    ]
+
+    with client_request.session_transaction() as session:
+        session["recipient"] = "test@example.com"
+        session["placeholders"] = {"email address": "test@example.com"}
+
+    client_request.post("main.send_notification", service_id=service_one["id"], template_id=fake_uuid)
+
+    mock_send_notification.assert_called_once_with(
+        service_one["id"],
+        template_id=fake_uuid,
+        recipient="test@example.com",
+        personalisation={
+            "email address": "test@example.com",
+            "_file_0": {
+                "document": {
+                    "id": "file-1",
+                    "filename": "guide.pdf",
+                    "mime_type": "application/pdf",
+                    "file_size": 1280,
+                    "sending_method": "template_attach",
+                },
+            },
+        },
+        sender_id=None,
+        scheduled_for=None,
     )
 
 
@@ -3220,6 +4078,7 @@ def test_send_notification_shows_email_error_in_trial_mode(
     mocker,
     mock_get_service_email_template,
     mock_get_template_statistics,
+    mock_get_limit_stats_send,
 ):
     class MockHTTPError(HTTPError):
         message = TRIAL_MODE_MSG
@@ -3522,20 +4381,19 @@ class TestBulkCheckSmsSendingInfo:
         6502532224, Bob
     """
 
-    def _get_page(self, client_request, fake_uuid, mocker, ff_enabled, app_):
+    def _get_page(self, client_request, fake_uuid, mocker):
         mocker.patch("app.main.views.send.s3download", return_value=self.CSV_CONTENT)
         with client_request.session_transaction() as session:
             session["file_uploads"] = {fake_uuid: {"template_id": fake_uuid}}
-        with set_config(app_, "FF_USE_BILLABLE_UNITS", ff_enabled):
-            return client_request.get(
-                "main.check_messages",
-                service_id=SERVICE_ONE_ID,
-                template_id=fake_uuid,
-                upload_id=fake_uuid,
-                original_file_name="test.csv",
-            )
+        return client_request.get(
+            "main.check_messages",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            upload_id=fake_uuid,
+            original_file_name="test.csv",
+        )
 
-    def test_sms_sending_info_shown_when_ff_enabled(
+    def test_sms_sending_info_shown(
         self,
         client_request,
         mock_get_live_service,
@@ -3547,13 +4405,12 @@ class TestBulkCheckSmsSendingInfo:
         mock_get_jobs,
         mock_s3_set_metadata,
         fake_uuid,
-        app_,
         mocker,
     ):
-        page = self._get_page(client_request, fake_uuid, mocker, ff_enabled=True, app_=app_)
+        page = self._get_page(client_request, fake_uuid, mocker)
 
         sms_info = page.select_one("[data-testid='sms-sending-info']")
-        assert sms_info is not None, "sms-sending-info block should appear for SMS when FF is on"
+        assert sms_info is not None, "sms-sending-info block should appear for SMS"
 
         # Count chip present
         assert sms_info.select_one("[data-testid='sms-message-count']") is not None
@@ -3564,27 +4421,6 @@ class TestBulkCheckSmsSendingInfo:
         # No request-increase links
         assert not sms_info.select("[data-testid='rms-daily-link']")
         assert not sms_info.select("[data-testid='rms-yearly-link']")
-
-    def test_sms_sending_info_hidden_when_ff_disabled(
-        self,
-        client_request,
-        mock_get_live_service,
-        mock_get_service_template_with_placeholders,
-        mock_get_users_by_service,
-        mock_get_service_statistics,
-        mock_get_template_statistics,
-        mock_get_job_doesnt_exist,
-        mock_get_jobs,
-        mock_s3_set_metadata,
-        fake_uuid,
-        app_,
-        mocker,
-    ):
-        page = self._get_page(client_request, fake_uuid, mocker, ff_enabled=False, app_=app_)
-
-        assert not page.select("[data-testid='sms-sending-info']")
-        assert not page.select("[data-testid='sms-message-count']")
-        assert not page.select("[data-testid='rms-item']")
 
     def test_sms_count_label_says_count_when_exact(
         self,
@@ -3598,16 +4434,15 @@ class TestBulkCheckSmsSendingInfo:
         mock_get_jobs,
         mock_s3_set_metadata,
         fake_uuid,
-        app_,
         mocker,
     ):
         """≤1000 rows → exact count (no 'Estimated')."""
-        page = self._get_page(client_request, fake_uuid, mocker, ff_enabled=True, app_=app_)
+        page = self._get_page(client_request, fake_uuid, mocker)
 
         count_el = page.select_one("[data-testid='sms-message-count']")
         assert count_el is not None
         assert "Estimated" not in count_el.text
-        assert "text message" in count_el.text
+        assert "parts" in count_el.text
 
 
 class TestAnnualLimitsSend:
@@ -3825,7 +4660,7 @@ class TestAnnualLimitsSend:
         [
             (2, 2, 2, "none"),
             (5, 5, 4, "annual"),
-            (5, 4, 5, "daily"),
+            (5, 4, 5, "schedule_later"),
             (5, 4, 4, "annual"),
         ],
     )
@@ -3897,12 +4732,122 @@ class TestAnnualLimitsSend:
         if error_shown == "annual":
             assert page.find(attrs={"data-testid": "exceeds-annual"}) is not None
             assert page.find(attrs={"data-testid": "exceeds-daily"}) is None
-        elif error_shown == "daily":
+        elif error_shown == "schedule_later":
+            # over what's left of today's limit, but within a whole day's limit, so it can be scheduled
             assert page.find(attrs={"data-testid": "exceeds-annual"}) is None
-            assert page.find(attrs={"data-testid": "exceeds-daily"}) is not None
+            assert page.find(attrs={"data-testid": "exceeds-daily"}) is None
+            assert page.find(attrs={"data-testid": "exceeds-daily-schedule-later"}) is not None
+            assert page.select_one("#js-send-now-button") is None
+            assert page.select_one("#js-schedule-button") is not None
         elif error_shown == "none":
             assert page.find(attrs={"data-testid": "exceeds-annual"}) is None
             assert page.find(attrs={"data-testid": "exceeds-daily"}) is None
+            assert page.find(attrs={"data-testid": "exceeds-daily-schedule-later"}) is None
+
+    @pytest.mark.parametrize("template_type", ["email", "sms"])
+    @pytest.mark.parametrize(
+        "num_being_sent, num_sent_today, expect_can_schedule, expect_blocked",
+        [
+            # daily limit for mock_get_live_service is 1,000 email / 1,000 sms
+            # nearly at today's limit, but the send fits in a whole day: can schedule it for a later day
+            (999, 990, True, False),
+            # already at today's limit, the send fits in a whole day: can schedule it for a later day
+            (1000, 1000, True, False),
+            # the send is bigger than a whole day's limit: can't send or schedule it
+            (1001, 990, False, True),
+            # fits in what's left of today: send now as normal
+            (10, 990, False, False),
+        ],
+        ids=["over_today_fits_in_a_day", "at_today_limit_fits_in_a_day", "over_a_whole_day", "fits_today"],
+    )
+    def test_send_over_todays_daily_limit_can_be_scheduled_for_a_later_day(
+        self,
+        mocker,
+        client_request,
+        mock_get_live_service,
+        mock_get_users_by_service,
+        mock_get_template_statistics,
+        mock_get_job_doesnt_exist,
+        mock_get_jobs,
+        mock_s3_set_metadata,
+        mock_notification_counts_client,
+        mock_daily_sms_count,
+        mock_daily_email_count,
+        fake_uuid,
+        request,
+        template_type,
+        num_being_sent,
+        num_sent_today,
+        expect_can_schedule,
+        expect_blocked,
+        app_,
+    ):
+        request.getfixturevalue(f"mock_get_service_{template_type}_template_without_placeholders")
+        user = mock_get_users_by_service(None)[0]
+        if template_type == "email":
+            recipient_header, recipient = "email address", user["email_address"]
+        else:
+            recipient_header, recipient = "phone number", user["mobile_number"]
+        mocker.patch(
+            "app.main.views.send.s3download",
+            return_value=",\n".join([recipient_header] + [recipient] * num_being_sent),
+        )
+        mock_notification_counts_client.get_limit_stats.return_value = {
+            template_type: {
+                "annual": {"limit": 100_000, "sent": num_sent_today, "remaining": 100_000 - num_sent_today},
+                "daily": {"limit": 1000, "sent": num_sent_today, "remaining": 1000 - num_sent_today},
+            }
+        }
+        mock_notification_counts_client.get_all_notification_counts_for_today.return_value = {
+            "sms": num_sent_today if template_type == "sms" else 0,
+            "email": num_sent_today if template_type == "email" else 0,
+        }
+        mock_daily_email_count.return_value = num_sent_today if template_type == "email" else 0
+        mock_daily_sms_count.return_value = num_sent_today if template_type == "sms" else 0
+
+        with client_request.session_transaction() as session:
+            session["file_uploads"] = {fake_uuid: {"template_id": fake_uuid, "notification_count": 1, "valid": True}}
+
+        page = client_request.get(
+            "main.check_messages",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            upload_id=fake_uuid,
+            original_file_name="valid.csv",
+            _test_page_title=False,
+        )
+
+        schedule_later_notice = page.find(attrs={"data-testid": "exceeds-daily-schedule-later"})
+        assert page.find(attrs={"data-testid": "exceeds-annual"}) is None
+        assert (page.find(attrs={"data-testid": "exceeds-daily"}) is not None) == expect_blocked
+
+        if expect_can_schedule:
+            expected_title = (
+                "You cannot send all these email messages today"
+                if template_type == "email"
+                else "You cannot send all these text messages today"
+            )
+            assert normalize_spaces(schedule_later_notice.select_one("h2").text) == expected_title
+            assert not schedule_later_notice.select("[role=alert], .notice")
+            assert "Schedule these messages for after" in normalize_spaces(schedule_later_notice.text)
+            assert page.select_one("#js-send-now-button") is None
+            assert page.select_one("#js-send-later-button") is None
+            assert "hidden" not in page.select_one("#js-schedule-send-at").get("class", [])
+            assert "hidden" not in page.select_one("#js-schedule-button").get("class", [])
+            assert page.select_one("input[name=schedule_only]")["value"] == "true"
+            mock_s3_set_metadata.assert_called_once()
+        else:
+            assert schedule_later_notice is None
+            assert page.select_one("input[name=schedule_only]") is None
+
+        if expect_blocked:
+            assert page.select_one("#js-schedule-button") is None
+            assert page.select_one("#js-send-now-button") is None
+            mock_s3_set_metadata.assert_not_called()
+        elif not expect_can_schedule:
+            assert page.select_one("#js-send-now-button") is not None
+            assert page.select_one("#js-send-later-button") is not None
+            assert "hidden" in page.select_one("#js-schedule-send-at")["class"]
 
     @pytest.mark.parametrize(
         "notification_type, exception_msg_api, expected_error_msg_admin",
@@ -4051,31 +4996,17 @@ def test_send_test_doesnt_redirect_to_user_profile_if_no_mobile_and_email_and_ff
 
 
 class TestBillableUnitsInSendViews:
-    """Tests for billable units functionality in send views when FF_USE_BILLABLE_UNITS is enabled"""
+    """Tests for billable units functionality in send views"""
 
-    def test_daily_sms_billable_units_count_returns_count_when_ff_enabled(self, mocker, app_):
-        """Test that daily_sms_billable_units_count returns billable units from notification_counts_client when FF is enabled"""
+    def test_daily_sms_billable_units_count_returns_count(self, mocker, app_):
+        """Test that daily_sms_billable_units_count returns billable units from notification_counts_client"""
         from app.main.views.send import daily_sms_billable_units_count
 
         with app_.app_context():
-            with set_config(app_, "FF_USE_BILLABLE_UNITS", True):
-                mock_notification_counts = mocker.patch("app.main.views.send.notification_counts_client")
-                mock_notification_counts.get_all_notification_counts_for_today.return_value = {"sms": 150, "email": 100}
+            mock_notification_counts = mocker.patch("app.main.views.send.notification_counts_client")
+            mock_notification_counts.get_all_notification_counts_for_today.return_value = {"sms": 150, "email": 100}
 
-                result = daily_sms_billable_units_count("service-123")
+            result = daily_sms_billable_units_count("service-123")
 
-                assert result == 150
-                mock_notification_counts.get_all_notification_counts_for_today.assert_called_once_with("service-123")
-
-    def test_daily_sms_billable_units_count_returns_zero_when_ff_disabled(self, mocker, app_):
-        """Test that daily_sms_billable_units_count returns 0 when FF is disabled"""
-        from app.main.views.send import daily_sms_billable_units_count
-
-        with app_.app_context():
-            with set_config(app_, "FF_USE_BILLABLE_UNITS", False):
-                mock_notification_counts = mocker.patch("app.main.views.send.notification_counts_client")
-
-                result = daily_sms_billable_units_count("service-123")
-
-                assert result == 0
-                mock_notification_counts.get_all_notification_counts_for_today.assert_not_called()
+            assert result == 150
+            mock_notification_counts.get_all_notification_counts_for_today.assert_called_once_with("service-123")

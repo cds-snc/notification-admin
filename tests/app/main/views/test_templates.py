@@ -1,13 +1,11 @@
+import io
+import json
 from datetime import datetime
 from functools import partial
 from unittest.mock import ANY, MagicMock, Mock, patch
+from uuid import UUID
 
 import pytest
-from flask import url_for
-from flask_login import current_user
-from freezegun import freeze_time
-from notifications_python_client.errors import HTTPError
-
 from app.main.forms import TC_PRIORITY_VALUE
 from app.main.views.templates import (
     delete_preview_data,
@@ -18,6 +16,12 @@ from app.main.views.templates import (
 from app.models.enum.template_process_types import TemplateProcessTypes
 from app.models.service import Service
 from app.sample_template_utils import clear_sample_template_cache
+from flask import url_for
+from flask_login import current_user
+from freezegun import freeze_time
+from notifications_python_client.errors import HTTPError
+from notifications_utils.email_assets import email_asset_urls
+
 from tests import (
     TESTING_TEMPLATE_CATEGORY,
     MockRedis,
@@ -42,6 +46,8 @@ from tests.conftest import (
     ElementNotFound,
     create_active_caseworking_user,
     create_active_user_view_permissions,
+    create_email_branding,
+    create_email_brandings,
     create_email_template,
     create_letter_contact_block,
     create_letter_template,
@@ -51,9 +57,401 @@ from tests.conftest import (
     fake_uuid,
     mock_get_service_template_with_process_type,
     normalize_spaces,
+    set_config,
 )
 
 DEFAULT_PROCESS_TYPE = TemplateProcessTypes.BULK.value
+
+
+@pytest.mark.parametrize("header_type, branding_id", [("gc_fr", None), ("custom", "1")])
+def test_email_content_editor_does_not_show_branding_controls(
+    app_, client_request, service_one, mock_get_template_categories, mock_get_all_email_branding, header_type, branding_id
+):
+    service_one["organisation"] = "organisation-id"
+    service_one.update(default_header_type=header_type, default_header_email_branding_id=branding_id)
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(".add_service_template", service_id=SERVICE_ONE_ID, template_type="email")
+
+    assert not page.select('[name="header"], [name="email_header"], [name="footer_type"]')
+
+
+@pytest.mark.parametrize("preview", [False, True])
+@pytest.mark.parametrize("from_sample", [False, True])
+def test_create_email_template_saves_branding_through_preview(
+    app_,
+    client_request,
+    mock_get_template_categories,
+    mock_get_all_email_branding,
+    mock_create_service_template,
+    mocker,
+    preview,
+    from_sample,
+    sample_email_id,
+    mock_create_temporary_sample_template,
+    service_one,
+):
+    service_one.update(default_header_type="gc_fr", default_header_email_branding_id=None)
+    preview_store = mocker.patch("app.main.views.templates.set_preview_data")
+    route_args = {"service_id": SERVICE_ONE_ID, "template_type": "email"}
+    if from_sample:
+        route_args["template_id"] = sample_email_id
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        client_request.post(
+            ".create_from_sample_template" if from_sample else ".add_service_template",
+            **route_args,
+            _data={
+                "name": "New email",
+                "subject": "Subject",
+                "template_content": "Body",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+                "process_type": TC_PRIORITY_VALUE,
+                "button_pressed": "preview" if preview else "save",
+            },
+        )
+        if preview:
+            saved = preview_store.call_args.args[0]
+            assert saved["header_type"] == "gc_fr"
+            mocker.patch("app.main.views.templates.get_preview_data", return_value=saved)
+            preview_args = {"sample_template_id": sample_email_id} if from_sample else {}
+            client_request.post(
+                ".preview_template_sample" if from_sample else ".preview_template",
+                service_id=SERVICE_ONE_ID,
+                _data={"button_pressed": "save"},
+                **preview_args,
+            )
+    payload = mock_create_service_template.call_args.kwargs
+    assert payload["header_type"] == "gc_fr"
+    assert payload["header_email_branding_id"] is None
+    assert payload["footer_type"] == "wordmark"
+
+
+@pytest.mark.parametrize("preview", [False, True])
+def test_create_email_template_defaults_to_no_branding_without_footer(
+    app_,
+    client_request,
+    mock_get_template_categories,
+    mock_create_service_template,
+    mocker,
+    preview,
+    service_one,
+):
+    service_one.update(default_header_type="custom", default_header_email_branding_id="no-branding-id")
+    mocker.patch(
+        "app.email_branding.email_branding_client.get_email_branding",
+        return_value=create_email_branding(
+            "no-branding-id",
+            {"brand_type": "no_branding", "name": "no branding", "logo": None, "text": None},
+        ),
+    )
+    preview_store = mocker.patch("app.main.views.templates.set_preview_data")
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="email",
+            _data={
+                "name": "New email",
+                "subject": "Subject",
+                "template_content": "Body",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+                "process_type": TC_PRIORITY_VALUE,
+                "button_pressed": "preview" if preview else "save",
+            },
+        )
+        if preview:
+            saved = preview_store.call_args.args[0]
+            assert saved["header_type"] == "none"
+            assert saved["header_email_branding_id"] is None
+            assert saved["footer_type"] == "none"
+            mocker.patch("app.main.views.templates.get_preview_data", return_value=saved)
+            client_request.post(".preview_template", service_id=SERVICE_ONE_ID, _data={"button_pressed": "save"})
+
+    payload = mock_create_service_template.call_args.kwargs
+    assert payload["header_type"] == "none"
+    assert payload["header_email_branding_id"] is None
+    assert payload["footer_type"] == "none"
+
+
+@pytest.mark.parametrize("preview", [False, True])
+@pytest.mark.parametrize("header, footer", [("gc_fr", "none"), ("none", "wordmark"), ("1", "none")])
+def test_edit_email_template_preserves_branding(
+    app_,
+    client_request,
+    service_one,
+    mock_get_service_email_template,
+    mock_update_service_template,
+    mock_get_template_categories,
+    mock_get_all_email_branding,
+    mock_get_email_branding,
+    fake_uuid,
+    header,
+    footer,
+    mocker,
+    preview,
+):
+    service_one["organisation"] = "organisation-id"
+    response = mock_get_service_email_template.side_effect(SERVICE_ONE_ID, fake_uuid)
+    response["data"].update(
+        header_type="custom" if header == "1" else header,
+        header_email_branding_id="1" if header == "1" else None,
+        footer_type=footer,
+    )
+    mock_get_service_email_template.side_effect = None
+    mock_get_service_email_template.return_value = response
+    preview_store = mocker.patch("app.main.views.templates.set_preview_data")
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        client_request.post(
+            ".edit_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _data={
+                "name": "Email",
+                "subject": "Subject",
+                "template_content": "Body",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+                "process_type": DEFAULT_PROCESS_TYPE,
+                "button_pressed": "preview" if preview else "save",
+            },
+        )
+        if preview:
+            saved = preview_store.call_args.args[0]
+            mocker.patch("app.main.views.templates.get_preview_data", return_value=saved)
+            page = client_request.get(".edit_service_template", service_id=SERVICE_ONE_ID, template_id=fake_uuid)
+            assert not page.select('[name="header"], [name="email_header"], [name="footer_type"]')
+            assert saved["header_type"] == ("custom" if header == "1" else header)
+            assert saved["footer_type"] == footer
+            client_request.post(
+                ".preview_template", service_id=SERVICE_ONE_ID, template_id=fake_uuid, _data={"button_pressed": "save"}
+            )
+
+    payload = mock_update_service_template.call_args.kwargs
+    if preview:
+        assert payload["header_type"] == ("custom" if header == "1" else header)
+        assert payload["header_email_branding_id"] == ("1" if header == "1" else None)
+        assert payload["footer_type"] == footer
+    else:
+        assert not {"header_type", "header_email_branding_id", "footer_type"} & payload.keys()
+
+
+def test_edit_template_preserves_assigned_legacy_header(
+    app_,
+    client_request,
+    mock_get_service_email_template,
+    mock_get_template_categories,
+    mock_get_all_email_branding,
+    mock_get_email_branding,
+    fake_uuid,
+):
+    response = mock_get_service_email_template.side_effect(SERVICE_ONE_ID, fake_uuid)
+    response["data"].update(header_type="custom", header_email_branding_id="legacy-logo", footer_type="none")
+    mock_get_service_email_template.side_effect = None
+    mock_get_service_email_template.return_value = response
+    mock_get_email_branding.side_effect = None
+    mock_get_email_branding.return_value = create_email_branding("legacy-logo")
+
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(".edit_template_branding", service_id=SERVICE_ONE_ID, template_id=fake_uuid)
+    assert page.select_one('select[name="header"] option:checked')["value"] == "legacy-logo"
+    assert page.select_one('input[name="footer_type"][checked]')["value"] == "none"
+
+
+@pytest.mark.parametrize("header, footer", [("unavailable-logo", "wordmark"), ("gc_en", "invalid"), ("", "wordmark")])
+def test_template_branding_rejects_invalid_selections(
+    app_, client_request, mock_get_service_email_template, mocker, header, footer
+):
+    update = mocker.patch("app.service_api_client.update_service_template_branding")
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        client_request.post(
+            ".edit_template_branding",
+            service_id=SERVICE_ONE_ID,
+            template_id=TEMPLATE_ONE_ID,
+            _data={"header": header, "footer_type": footer},
+            _expected_status=200,
+        )
+    update.assert_not_called()
+
+
+def test_copy_email_template_uses_destination_branding(
+    app_,
+    client_request,
+    service_one,
+    active_user_with_permission_to_two_services,
+    mock_get_service_templates,
+    mock_get_service_email_template,
+    mock_get_template_categories,
+    mock_get_non_empty_organisations_and_services_for_user,
+    mock_create_service_template,
+):
+    service_one.update(default_header_type="gc_fr", default_header_email_branding_id=None)
+    response = mock_get_service_email_template.side_effect(SERVICE_TWO_ID, TEMPLATE_ONE_ID)
+    response["data"].update(header_type="custom", header_email_branding_id="source-only-logo", footer_type="none")
+    mock_get_service_email_template.side_effect = None
+    mock_get_service_email_template.return_value = response
+    client_request.login(active_user_with_permission_to_two_services)
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(
+            ".copy_template", service_id=SERVICE_ONE_ID, template_id=TEMPLATE_ONE_ID, from_service=SERVICE_TWO_ID
+        )
+        assert not page.select('[name="header"], [name="email_header"], [name="footer_type"]')
+        client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="email",
+            _data={
+                "name": "Copied email",
+                "subject": "Subject",
+                "template_content": "Body",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+                "process_type": TC_PRIORITY_VALUE,
+            },
+        )
+    payload = mock_create_service_template.call_args.kwargs
+    assert payload["header_type"] == "gc_fr"
+    assert payload["header_email_branding_id"] is None
+    assert payload["footer_type"] == "wordmark"
+
+
+@pytest.mark.parametrize("header", ["gc_en", "gc_fr", "none", "1"])
+@pytest.mark.parametrize("footer", ["wordmark", "none"])
+def test_template_branding_editor_saves_selections(
+    app_, client_request, service_one, mock_get_service_email_template, mock_get_all_email_branding, mocker, header, footer
+):
+    service_one["organisation"] = "organisation-id"
+    update = mocker.patch("app.service_api_client.update_service_template_branding")
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        client_request.post(
+            ".edit_template_branding",
+            service_id=SERVICE_ONE_ID,
+            template_id=TEMPLATE_ONE_ID,
+            _data={"header": header, "footer_type": footer},
+            _expected_redirect=url_for(".view_template", service_id=SERVICE_ONE_ID, template_id=TEMPLATE_ONE_ID),
+        )
+    update.assert_called_once_with(
+        SERVICE_ONE_ID,
+        TEMPLATE_ONE_ID,
+        header_type="custom" if header == "1" else header,
+        header_email_branding_id="1" if header == "1" else None,
+        footer_type=footer,
+    )
+
+
+@pytest.mark.parametrize("header_type, branding_id", [("gc_fr", None), ("custom", "1"), ("none", None), (None, None)])
+def test_template_branding_editor_shows_saved_selections(
+    app_, client_request, mock_get_service_email_template, mock_get_email_branding, fake_uuid, header_type, branding_id
+):
+    response = mock_get_service_email_template.side_effect(SERVICE_ONE_ID, fake_uuid)
+    response["data"].update(header_type=header_type, header_email_branding_id=branding_id, footer_type="none")
+    mock_get_service_email_template.side_effect = None
+    mock_get_service_email_template.return_value = response
+    mock_get_email_branding.side_effect = None
+    mock_get_email_branding.return_value = create_email_branding(branding_id)
+
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(".edit_template_branding", service_id=SERVICE_ONE_ID, template_id=fake_uuid)
+
+    selected_header = branding_id or header_type or "gc_en"
+    assert page.select_one('select[name="header"] option[selected]')["value"] == selected_header
+    assert page.select_one('input[name="footer_type"][checked]')["value"] == "none"
+    shown_header = [p for p in page.select("[data-header-preview]") if not p.has_attr("hidden")]
+    shown_footer = [p for p in page.select("[data-footer-preview]") if not p.has_attr("hidden")]
+    assert [preview["data-header-preview"] for preview in shown_header] == [selected_header]
+    assert [preview["data-footer-preview"] for preview in shown_footer] == ["none"]
+    service_header_link = page.select_one(f'a[href="/services/{SERVICE_ONE_ID}/header"]')
+    assert service_header_link.get_text(strip=True) == "Change headers for service"
+    assert page.select_one(".page-footer button").get_text(strip=True) == "Save"
+    assert "Email subject" not in page.text
+    assert "Your message content will appear here." not in page.text
+    assert "The Federal Identity Program (FIP)" in page.text
+
+
+@pytest.mark.parametrize("logos", [2, 4])
+def test_template_branding_editor_uses_select_for_headers(
+    app_, client_request, service_one, mock_get_service_email_template, mocker, logos
+):
+    service_one["organisation"] = "organisation-id"
+    mocker.patch(
+        "app.notify_client.email_branding_client.email_branding_client.get_all_email_branding",
+        return_value=create_email_brandings(logos),
+    )
+    mocker.patch(
+        "app.notify_client.email_branding_client.email_branding_client.get_email_branding",
+        return_value=create_email_branding("1"),
+    )
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(".edit_template_branding", service_id=SERVICE_ONE_ID, template_id=TEMPLATE_ONE_ID)
+    assert page.select('select[name="header"]')
+    assert not page.select('input[name="header"]')
+
+
+@pytest.mark.parametrize("template_type, archived", [("sms", False), ("email", True)])
+def test_template_branding_editor_is_unavailable_for_template_type_or_archive(
+    app_, client_request, mock_get_service_email_template, template_type, archived
+):
+    response = mock_get_service_email_template.side_effect(SERVICE_ONE_ID, TEMPLATE_ONE_ID)
+    response["data"].update(template_type=template_type, archived=archived)
+    mock_get_service_email_template.side_effect = None
+    mock_get_service_email_template.return_value = response
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        client_request.get(
+            ".edit_template_branding",
+            service_id=SERVICE_ONE_ID,
+            template_id=TEMPLATE_ONE_ID,
+            _expected_status=404,
+            _test_page_title=False,
+        )
+
+
+# TODO: Remove this test when FF_TEMPLATE_EMAIL_BRANDING is removed
+def test_template_branding_editor_is_unavailable_when_flag_disabled_REMOVE_FF(
+    app_, client_request, mock_get_service_email_template
+):
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", False):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        client_request.get(
+            ".edit_template_branding",
+            service_id=SERVICE_ONE_ID,
+            template_id=TEMPLATE_ONE_ID,
+            _expected_status=404,
+            _test_page_title=False,
+        )
+
+
+# TODO: Remove this test when FF_TEMPLATE_EMAIL_BRANDING is removed
+def test_template_branding_link_is_hidden_when_flag_disabled_REMOVE_FF(
+    app_, client_request, mock_get_service_email_template, mock_get_limit_stats
+):
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", False):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(
+            ".view_template", service_id=SERVICE_ONE_ID, template_id=TEMPLATE_ONE_ID, _test_page_title=False
+        )
+
+    assert not page.select_one('[data-testid="edit-template-branding"]')
+
+
+def test_template_branding_link_is_below_email_preview(
+    app_, client_request, mock_get_service_email_template, mock_get_limit_stats
+):
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(
+            ".view_template", service_id=SERVICE_ONE_ID, template_id=TEMPLATE_ONE_ID, _test_page_title=False
+        )
+
+    link = page.select_one('[data-testid="edit-template-branding"]')
+    assert link["href"] == url_for(".edit_template_branding", service_id=SERVICE_ONE_ID, template_id=TEMPLATE_ONE_ID)
+    assert page.select_one(".email-message").find_next("a", attrs={"data-testid": "edit-template-branding"}) == link
+
+
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_template_branding_requires_manage_templates(app_, client_request, mock_get_service_email_template, method):
+    client_request.login(create_active_user_view_permissions())
+    kwargs = {"_test_page_title": False} if method == "get" else {}
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        getattr(client_request, method)(
+            ".edit_template_branding",
+            service_id=SERVICE_ONE_ID,
+            template_id=TEMPLATE_ONE_ID,
+            _expected_status=403,
+            **kwargs,
+        )
 
 
 @pytest.fixture
@@ -512,8 +910,9 @@ def test_should_show_page_for_one_template(
         template_id=template_id,
     )
 
+    content_field = page.select_one("textarea[name=template_content]") or page.select_one("input[name=template_content]")
     assert page.select_one("input[type=text]")["value"] == "Two week reminder"
-    assert "Template &lt;em&gt;content&lt;/em&gt; with &amp; entity" in str(page.select_one("textarea"))
+    assert "Template &lt;em&gt;content&lt;/em&gt; with &amp; entity" in str(content_field)
     assert "priority" not in str(page.select_one("main"))
     mock_get_service_template.assert_called_with(SERVICE_ONE_ID, template_id, None)
 
@@ -759,6 +1158,608 @@ def test_should_show_template_id_on_template_page(
     assert page.select(".api-key-key")[0].text == fake_uuid
 
 
+def test_should_show_attachments_widget_on_email_template_page(
+    client_request,
+    mock_get_template_folders,
+    mock_get_limit_stats,
+    fake_uuid,
+    app_,
+    service_one,
+    mocker,
+):
+    current_user.verified_phonenumber = True
+    service_one["permissions"].append("upload_document")
+    mocker.patch(
+        "app.service_api_client.get_service_template",
+        return_value={"data": template_json(SERVICE_ONE_ID, fake_uuid, type_="email")},
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        page = client_request.get(
+            ".view_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _test_page_title=False,
+        )
+
+    with client_request.session_transaction() as session:
+        assert session[f"enable_file_attachments_next_url_{SERVICE_ONE_ID}"] == url_for(
+            "main.view_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+        )
+
+    assert page.select_one("#template-attachments") is not None
+    assert "viewTemplateAttachmentsNoop" not in str(page)
+    assert url_for("main.attach_files", service_id=SERVICE_ONE_ID, template_id=fake_uuid) in str(page)
+    assert url_for("main.remove_files", service_id=SERVICE_ONE_ID, template_id=fake_uuid) in str(page)
+    assert url_for("main.template_attachment_status", service_id=SERVICE_ONE_ID, template_id=fake_uuid) in str(page)
+    assert url_for("main.download_template_attachment", service_id=SERVICE_ONE_ID, template_id=fake_uuid) in str(page)
+
+
+def test_existing_email_template_preview_keeps_saved_branding_when_service_default_changes(
+    client_request, mock_get_template_folders, mock_get_limit_stats, fake_uuid, service_one, app_, mocker
+):
+    current_user.verified_phonenumber = True
+    service_one["default_header_type"] = "custom"
+    service_one["default_header_email_branding_id"] = "new-default-logo"
+    template = template_json(SERVICE_ONE_ID, fake_uuid, type_="email")
+    template.update(
+        header_type="custom",
+        header_email_branding_id="existing-template-logo",
+        footer_type="wordmark",
+    )
+    mocker.patch("app.service_api_client.get_service_template", return_value={"data": template})
+    get_email_branding = mocker.patch(
+        "app.email_branding.email_branding_client.get_email_branding",
+        side_effect=lambda branding_id: create_email_branding(branding_id, {"logo": f"{branding_id}.png"}),
+    )
+
+    with set_config(app_, "FF_TEMPLATE_EMAIL_BRANDING", True):  # TODO: REMOVE WHEN FF_TEMPLATE_EMAIL_BRANDING IS REMOVED
+        page = client_request.get(
+            ".view_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _test_page_title=False,
+        )
+
+    assert "existing-template-logo.png" in str(page)
+    assert "new-default-logo.png" not in str(page)
+    get_email_branding.assert_called_once_with("existing-template-logo")
+
+
+def test_should_not_render_unsafe_or_deleted_template_attachments_on_template_page_reload(
+    client_request,
+    mock_get_template_folders,
+    mock_get_limit_stats,
+    fake_uuid,
+    app_,
+    service_one,
+    mocker,
+):
+    current_user.verified_phonenumber = True
+    service_one["permissions"].append("upload_document")
+
+    mocker.patch(
+        "app.service_api_client.get_service_template",
+        return_value={"data": template_json(SERVICE_ONE_ID, fake_uuid, type_="email")},
+    )
+    mocker.patch(
+        "app.models.service.Service.get_template_attachments",
+        return_value=[
+            {"id": "uploaded-1", "name": "safe-file.pdf", "status": "uploaded"},
+            {"id": "pending-1", "name": "still-scanning.pdf", "status": "pending_virus_scan"},
+            {"id": "unsafe-1", "name": "unsafe-file.pdf", "status": "virus_scan_failed"},
+            {"id": "deleted-1", "name": "deleted-file.pdf", "status": "deleted"},
+        ],
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        page = client_request.get(
+            ".view_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _test_page_title=False,
+        )
+
+    page_html = str(page)
+
+    assert "safe-file.pdf" in page_html
+    assert "still-scanning.pdf" in page_html
+    assert "unsafe-file.pdf" not in page_html
+    assert "deleted-file.pdf" not in page_html
+
+
+def test_should_show_attached_files_heading_and_notice_when_upload_document_permission_missing(
+    client_request,
+    mock_get_template_folders,
+    mock_get_limit_stats,
+    fake_uuid,
+    app_,
+    mocker,
+):
+    current_user.verified_phonenumber = True
+    mocker.patch(
+        "app.service_api_client.get_service_template",
+        return_value={"data": template_json(SERVICE_ONE_ID, fake_uuid, type_="email")},
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        page = client_request.get(
+            ".view_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _test_page_title=False,
+        )
+
+    assert page.select_one("#template-attachments") is None
+    assert page.select_one("[data-testid='attached-files-heading']") is not None
+    assert page.select_one("[data-testid='file-attachments-enable-notice']") is not None
+    assert page.select_one("[data-testid='file-attachments-enable-form']") is not None
+    assert page.select_one("[data-testid='file-attachments-enable-button']") is not None
+    assert page.select_one("[data-testid='file-attachments-ask-manager-notice']") is None
+
+
+def test_should_not_show_attachment_section_on_sms_template(
+    client_request,
+    mock_get_template_folders,
+    mock_get_limit_stats,
+    fake_uuid,
+    app_,
+    mocker,
+):
+    current_user.verified_phonenumber = True
+    mocker.patch(
+        "app.service_api_client.get_service_template",
+        return_value={"data": template_json(SERVICE_ONE_ID, fake_uuid, type_="sms")},
+    )
+
+    page = client_request.get(
+        ".view_template",
+        service_id=SERVICE_ONE_ID,
+        template_id=fake_uuid,
+        _test_page_title=False,
+    )
+
+    assert page.select_one("[data-testid='attached-files-heading']") is None
+    assert page.select_one("[data-testid='file-attachments-enable-notice']") is None
+    assert page.select_one("[data-testid='file-attachments-ask-manager-notice']") is None
+
+
+def test_should_show_ask_manager_notice_without_manage_service_permission(
+    client_request,
+    mock_get_template_folders,
+    mock_get_limit_stats,
+    fake_uuid,
+    app_,
+    active_user_manage_template_permission,
+    mocker,
+):
+    current_user.verified_phonenumber = True
+    client_request.login(active_user_manage_template_permission)
+    mocker.patch(
+        "app.service_api_client.get_service_template",
+        return_value={"data": template_json(SERVICE_ONE_ID, fake_uuid, type_="email")},
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        page = client_request.get(
+            ".view_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _test_page_title=False,
+        )
+
+    assert page.select_one("#template-attachments") is None
+    assert page.select_one("[data-testid='attached-files-heading']") is not None
+    assert page.select_one("[data-testid='file-attachments-ask-manager-notice']") is not None
+    assert page.select_one("[data-testid='file-attachments-enable-form']") is None
+    assert page.select_one("[data-testid='file-attachments-enable-button']") is None
+    assert page.select_one("[data-testid='file-attachments-enable-notice']") is None
+
+
+def test_template_attachment_status_route_returns_file_status(
+    client_request,
+    mock_get_template_folders,
+    mock_get_limit_stats,
+    fake_uuid,
+    service_one,
+    app_,
+    mocker,
+):
+    current_user.verified_phonenumber = True
+    service_one["permissions"].append("upload_document")
+    mocker.patch(
+        "app.service_api_client.get_service_template",
+        return_value={"data": template_json(SERVICE_ONE_ID, fake_uuid, type_="email")},
+    )
+    mock_get_file_status = mocker.patch(
+        "app.main.views.templates.file_api_client.get_file_status",
+        return_value={"status": "pending_virus_scan", "document_id": "file-1"},
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        response = client_request.get(
+            ".template_attachment_status",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            file_id="file-1",
+            _test_page_title=False,
+            _return_response=True,
+        )
+
+    assert response.get_json() == {"status": "pending_virus_scan", "document_id": "file-1"}
+    mock_get_file_status.assert_called_once_with(SERVICE_ONE_ID, UUID(fake_uuid), "file-1")
+
+
+def test_template_attachment_download_route_returns_file(
+    client_request,
+    mock_get_template_folders,
+    mock_get_limit_stats,
+    fake_uuid,
+    service_one,
+    app_,
+    mocker,
+):
+    current_user.verified_phonenumber = True
+    service_one["permissions"].append("upload_document")
+    mocker.patch(
+        "app.service_api_client.get_service_template",
+        return_value={"data": template_json(SERVICE_ONE_ID, fake_uuid, type_="email")},
+    )
+    mock_get_file_contents = mocker.patch(
+        "app.main.views.templates.file_api_client.get_file_contents",
+        return_value={
+            "filename": "example-file-1.txt",
+            "mime_type": "text/plain",
+            "content": b"example content",
+        },
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        response = client_request.get(
+            ".download_template_attachment",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            file_id="file-1",
+            _test_page_title=False,
+            _return_response=True,
+        )
+
+    assert response.status_code == 200
+    assert response.mimetype == "text/plain"
+    assert response.data == b"example content"
+    assert response.headers["Content-Disposition"] == 'attachment; filename="example-file-1.txt"'
+    mock_get_file_contents.assert_called_once_with(SERVICE_ONE_ID, UUID(fake_uuid), "file-1")
+
+
+@pytest.mark.parametrize(
+    "status_code,error_payload,expected_payload",
+    [
+        (
+            400,
+            {
+                "error": "over_file_limit",
+                "current_usage": 5000000,
+                "requested": 2000000,
+                "limit": 6291456,
+            },
+            {
+                "error": "over_file_limit",
+                "current_usage": 5000000,
+                "requested": 2000000,
+                "limit": 6291456,
+            },
+        ),
+        (
+            400,
+            {"error": "file_data is not valid base64"},
+            {"error": "invalid_file_data"},
+        ),
+        (
+            400,
+            {"error": "some other error"},
+            {"error": "bad_request", "message": "some other error"},
+        ),
+        (
+            403,
+            {},
+            {
+                "error": "permission_denied",
+                "message": "You don't have permission to upload files",
+            },
+        ),
+        (
+            404,
+            {},
+            {
+                "error": "template_not_found",
+                "message": "The template was not found",
+            },
+        ),
+        (
+            500,
+            {},
+            {
+                "error": "server_error",
+                "message": "Failed to upload file to storage",
+            },
+        ),
+    ],
+)
+def test_template_attachment_upload_route_maps_api_errors(
+    client_request,
+    mock_get_template_folders,
+    fake_uuid,
+    service_one,
+    app_,
+    mocker,
+    status_code,
+    error_payload,
+    expected_payload,
+):
+    current_user.verified_phonenumber = True
+    service_one["permissions"].append("upload_document")
+    mocker.patch(
+        "app.service_api_client.get_service_template",
+        return_value={"data": template_json(SERVICE_ONE_ID, fake_uuid, type_="email")},
+    )
+
+    error_response = Mock(status_code=status_code)
+    error_response.text = json.dumps(error_payload)
+    mocker.patch(
+        "app.main.views.templates.file_api_client.create_file",
+        side_effect=HTTPError(response=error_response, message="upload failed"),
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        response = client_request.logged_in_client.post(
+            url_for("main.attach_files", service_id=SERVICE_ONE_ID, template_id=fake_uuid),
+            data={"files": (io.BytesIO(b"file-content"), "test.pdf")},
+            content_type="multipart/form-data",
+        )
+
+    assert response.status_code == status_code
+    assert response.get_json() == expected_payload
+
+
+def test_template_attachment_upload_continues_after_first_error(
+    client_request,
+    mock_get_template_folders,
+    fake_uuid,
+    service_one,
+    app_,
+    mocker,
+):
+    current_user.verified_phonenumber = True
+    service_one["permissions"].append("upload_document")
+    mocker.patch(
+        "app.service_api_client.get_service_template",
+        return_value={"data": template_json(SERVICE_ONE_ID, fake_uuid, type_="email")},
+    )
+
+    error_response = Mock(status_code=400)
+    error_response.text = json.dumps(
+        {
+            "error": "over_file_limit",
+            "current_usage": 5000000,
+            "requested": 2000000,
+            "limit": 6291456,
+        }
+    )
+    create_file_mock = mocker.patch(
+        "app.main.views.templates.file_api_client.create_file",
+        side_effect=[
+            HTTPError(response=error_response, message="upload failed"),
+            {"id": "second-file", "status": "pending_virus_scan"},
+        ],
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        response = client_request.logged_in_client.post(
+            url_for("main.attach_files", service_id=SERVICE_ONE_ID, template_id=fake_uuid),
+            data={
+                "files": [
+                    (io.BytesIO(b"first-file"), "first.pdf"),
+                    (io.BytesIO(b"second-file"), "second.pdf"),
+                ]
+            },
+            content_type="multipart/form-data",
+        )
+
+    assert create_file_mock.call_count == 2
+    assert response.status_code == 400
+    assert response.get_json() == {
+        "error": "over_file_limit",
+        "current_usage": 5000000,
+        "requested": 2000000,
+        "limit": 6291456,
+        "created_files": [{"id": "second-file", "status": "pending_virus_scan"}],
+    }
+
+
+@pytest.mark.parametrize(
+    "route_name, method, route_params, file_api_method",
+    [
+        (".attach_files", "post", {}, "create_file"),
+        (".remove_files", "post", {"file_id": "file-1"}, "delete_file"),
+        (".template_attachment_status", "get", {"file_id": "file-1"}, "get_file_status"),
+        (".download_template_attachment", "get", {"file_id": "file-1"}, "get_file_contents"),
+    ],
+)
+def test_template_attachment_routes_return_404_when_template_not_in_service(
+    client_request,
+    mock_get_template_folders,
+    fake_uuid,
+    service_one,
+    app_,
+    mocker,
+    route_name,
+    method,
+    route_params,
+    file_api_method,
+):
+    current_user.verified_phonenumber = True
+    service_one["permissions"].append("upload_document")
+    mocker.patch(
+        "app.service_api_client.get_service_template",
+        side_effect=HTTPError(response=Mock(status_code=404), message="Template not found"),
+    )
+    mock_file_api = mocker.patch(f"app.main.views.templates.file_api_client.{file_api_method}")
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        url = url_for(f"main{route_name}", service_id=SERVICE_ONE_ID, template_id=fake_uuid, **route_params)
+        if method == "post":
+            response = client_request.logged_in_client.post(
+                url,
+                data={"files": (io.BytesIO(b"POC file"), "idor-poc-test.txt")},
+                content_type="multipart/form-data",
+            )
+        else:
+            response = client_request.logged_in_client.get(url)
+
+    assert response.status_code == 404
+    mock_file_api.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "route_name, method, route_params",
+    [
+        (".attach_files", "post", {}),
+        (".remove_files", "post", {"file_id": "file-1"}),
+        (".template_attachment_status", "get", {"file_id": "file-1"}),
+        (".download_template_attachment", "get", {"file_id": "file-1"}),
+    ],
+)
+def test_template_attachment_routes_return_404_without_upload_document_permission(
+    client_request,
+    mock_get_template_folders,
+    mock_get_limit_stats,
+    fake_uuid,
+    app_,
+    route_name,
+    method,
+    route_params,
+):
+    current_user.verified_phonenumber = True
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        request_func = getattr(client_request, method)
+        response = request_func(
+            route_name,
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _expected_status=404,
+            _test_page_title=False,
+            _return_response=True,
+            **route_params,
+        )
+
+    if method == "get":
+        assert response.status_code == 404
+
+
+def test_template_attachment_download_returns_404_when_file_not_found(
+    client_request,
+    mock_get_template_folders,
+    mock_get_limit_stats,
+    fake_uuid,
+    service_one,
+    app_,
+    mocker,
+):
+    current_user.verified_phonenumber = True
+    service_one["permissions"].append("upload_document")
+    mocker.patch(
+        "app.service_api_client.get_service_template",
+        return_value={"data": template_json(SERVICE_ONE_ID, fake_uuid, type_="email")},
+    )
+    resp_mock = Mock(status_code=404)
+    mocker.patch(
+        "app.main.views.templates.file_api_client.get_file_contents",
+        side_effect=HTTPError(response=resp_mock, message="File not found"),
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        response = client_request.get(
+            ".download_template_attachment",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            file_id="file-1",
+            _test_page_title=False,
+            _return_response=True,
+            _expected_status=404,
+        )
+
+    assert response.status_code == 404
+
+
+def test_template_attachment_download_shows_error_when_file_not_ready(
+    client_request,
+    mock_get_template_folders,
+    mock_get_limit_stats,
+    fake_uuid,
+    service_one,
+    app_,
+    mocker,
+):
+    current_user.verified_phonenumber = True
+    service_one["permissions"].append("upload_document")
+    mocker.patch(
+        "app.service_api_client.get_service_template",
+        return_value={"data": template_json(SERVICE_ONE_ID, fake_uuid, type_="email")},
+    )
+    resp_mock = Mock(status_code=409)
+    mocker.patch(
+        "app.main.views.templates.file_api_client.get_file_contents",
+        side_effect=HTTPError(response=resp_mock, message="File not ready"),
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        response = client_request.get(
+            ".download_template_attachment",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            file_id="file-1",
+            _test_page_title=False,
+            _return_response=True,
+            _expected_status=302,
+        )
+
+    assert response.status_code == 302
+    assert response.location.endswith(f"/services/{SERVICE_ONE_ID}/templates/{fake_uuid}")
+
+
+def test_template_attachment_download_returns_500_when_api_errors(
+    client_request,
+    mock_get_template_folders,
+    mock_get_limit_stats,
+    fake_uuid,
+    service_one,
+    app_,
+    mocker,
+):
+    current_user.verified_phonenumber = True
+    service_one["permissions"].append("upload_document")
+    mocker.patch(
+        "app.service_api_client.get_service_template",
+        return_value={"data": template_json(SERVICE_ONE_ID, fake_uuid, type_="email")},
+    )
+    resp_mock = Mock(status_code=500)
+    mocker.patch(
+        "app.main.views.templates.file_api_client.get_file_contents",
+        side_effect=HTTPError(response=resp_mock, message="Internal server error"),
+    )
+
+    with set_config(app_, "FILE_ATTACH_SERVICES", [SERVICE_ONE_ID]):
+        from werkzeug.exceptions import InternalServerError
+
+        with pytest.raises(InternalServerError):
+            client_request.logged_in_client.get(
+                f"/services/{SERVICE_ONE_ID}/templates/{fake_uuid}/attachments/download/file-1",
+            )
+
+
 def test_should_show_logos_on_template_page(
     client_request,
     fake_uuid,
@@ -782,8 +1783,9 @@ def test_should_show_logos_on_template_page(
     assert service_one["email_branding"] is None
 
     email_body = str(page.select_one(".email-message-body"))
-    assert f"https://{app_.config['ASSET_DOMAIN']}/gc-logo-en.png" in email_body
-    assert f"https://{app_.config['ASSET_DOMAIN']}/canada-logo.png" in email_body
+    email_assets = email_asset_urls(app_.config["ASSET_DOMAIN"])
+    assert email_assets["gc-logo-en.png"] in email_body
+    assert email_assets["canada-logo.png"] in email_body
 
 
 def test_should_not_show_send_buttons_on_template_page_for_user_without_permission(
@@ -852,10 +1854,28 @@ def test_should_show_page_template_with_priority_select_if_platform_admin(
         template_id=template_id,
     )
 
+    content_field = page.select_one("textarea[name=template_content]") or page.select_one("input[name=template_content]")
     assert page.select_one("input[type=text]")["value"] == "Two week reminder"
-    assert "Template &lt;em&gt;content&lt;/em&gt; with &amp; entity" in str(page.select_one("textarea"))
+    assert "Template &lt;em&gt;content&lt;/em&gt; with &amp; entity" in str(content_field)
     assert "Select a priority queue" in str(page.select_one("main"))
     mock_get_service_template.assert_called_with(SERVICE_ONE_ID, template_id, None)
+
+
+def test_should_show_rich_text_editor_in_rte_mode_for_sms_template_in_every_environment(
+    client_request,
+    mock_get_service_template,
+    fake_uuid,
+):
+    page = client_request.get(
+        ".edit_service_template",
+        service_id=SERVICE_ONE_ID,
+        template_id=fake_uuid,
+    )
+
+    assert page.select_one("#tiptap-editor-template_content") is not None
+    assert page.select_one("input[name=template_content]") is not None
+    assert page.select_one("textarea[name=template_content]") is None
+    assert 'id="tiptap-editor-template_content"' in str(page)
 
 
 @pytest.mark.parametrize("filetype", ["pdf", "png"])
@@ -945,20 +1965,20 @@ def test_choose_a_template_to_copy(
     assert page.select(".folder-heading") == []
 
     expected = [
-        ("Service 1 " "6 templates"),
-        ("Service 1 Copy sms_template_one into service one " "Text message template"),
-        ("Service 1 Copy sms_template_two into service one " "Text message template"),
-        ("Service 1 Copy email_template_one into service one " "Email template"),
-        ("Service 1 Copy email_template_two into service one " "Email template"),
-        ("Service 1 Copy letter_template_one into service one " "Letter template"),
-        ("Service 1 Copy letter_template_two into service one " "Letter template"),
-        ("Service 2 " "6 templates"),
-        ("Service 2 Copy sms_template_one into service one " "Text message template"),
-        ("Service 2 Copy sms_template_two into service one " "Text message template"),
-        ("Service 2 Copy email_template_one into service one " "Email template"),
-        ("Service 2 Copy email_template_two into service one " "Email template"),
-        ("Service 2 Copy letter_template_one into service one " "Letter template"),
-        ("Service 2 Copy letter_template_two into service one " "Letter template"),
+        ("Service 1 6 templates"),
+        ("Service 1 Copy sms_template_one into service one Text message template"),
+        ("Service 1 Copy sms_template_two into service one Text message template"),
+        ("Service 1 Copy email_template_one into service one Email template"),
+        ("Service 1 Copy email_template_two into service one Email template"),
+        ("Service 1 Copy letter_template_one into service one Letter template"),
+        ("Service 1 Copy letter_template_two into service one Letter template"),
+        ("Service 2 6 templates"),
+        ("Service 2 Copy sms_template_one into service one Text message template"),
+        ("Service 2 Copy sms_template_two into service one Text message template"),
+        ("Service 2 Copy email_template_one into service one Email template"),
+        ("Service 2 Copy email_template_two into service one Email template"),
+        ("Service 2 Copy letter_template_one into service one Letter template"),
+        ("Service 2 Copy letter_template_two into service one Letter template"),
     ]
     actual = page.select(".template-list-item")
 
@@ -1000,12 +2020,12 @@ def test_choose_a_template_to_copy_when_user_has_one_service(
     assert page.select(".folder-heading") == []
 
     expected = [
-        ("Copy sms_template_one into service one " "Text message template"),
-        ("Copy sms_template_two into service one " "Text message template"),
-        ("Copy email_template_one into service one " "Email template"),
-        ("Copy email_template_two into service one " "Email template"),
-        ("Copy letter_template_one into service one " "Letter template"),
-        ("Copy letter_template_two into service one " "Letter template"),
+        ("Copy sms_template_one into service one Text message template"),
+        ("Copy sms_template_two into service one Text message template"),
+        ("Copy email_template_one into service one Email template"),
+        ("Copy email_template_two into service one Email template"),
+        ("Copy letter_template_one into service one Letter template"),
+        ("Copy letter_template_two into service one Letter template"),
     ]
     actual = page.select(".template-list-item")
 
@@ -1072,10 +2092,10 @@ def test_choose_a_template_to_copy_from_folder_within_service(
     )
 
     expected = [
-        ("Child folder empty " "Empty"),
-        ("Child folder non-empty " "1 template"),
-        ("Child folder non-empty Copy Should appear in list (nested) into service one " "Text message template"),
-        ("Copy Should appear in list (at same level) into service one " "Text message template"),
+        ("Child folder empty Empty"),
+        ("Child folder non-empty 1 template"),
+        ("Child folder non-empty Copy Should appear in list (nested) into service one Text message template"),
+        ("Copy Should appear in list (at same level) into service one Text message template"),
     ]
     actual = page.select(".template-list-item")
 
@@ -1821,8 +2841,9 @@ def test_preview_page_contains_preview(
     assert "test content" in page.text
 
     email_body = str(page.select_one(".email-message-body"))
-    assert f"https://{app_.config['ASSET_DOMAIN']}/gc-logo-en.png" in email_body
-    assert f"https://{app_.config['ASSET_DOMAIN']}/canada-logo.png" in email_body
+    email_assets = email_asset_urls(app_.config["ASSET_DOMAIN"])
+    assert email_assets["gc-logo-en.png"] in email_body
+    assert email_assets["canada-logo.png"] in email_body
 
 
 def test_preview_edit_button_should_redirect_to_edit_page(
@@ -2439,6 +3460,59 @@ def test_should_not_update_sms_template_with_emoji(
     assert mock_update_service_template.called is False
 
 
+def test_should_not_create_sms_template_with_api_key_prefix(
+    client_request, mock_create_service_template, mock_get_template_categories, app_
+):
+    api_key_prefix = app_.config["API_KEY_PREFIX"]
+
+    page = client_request.post(
+        ".add_service_template",
+        service_id=SERVICE_ONE_ID,
+        template_type="sms",
+        _data={
+            "name": "new name",
+            "template_content": f"Do not store this {api_key_prefix}abcd token",
+            "template_type": "sms",
+            "template_category_id": DEFAULT_TEMPLATE_CATEGORY_LOW,
+            "service": SERVICE_ONE_ID,
+            "process_type": None,
+        },
+        _expected_status=200,
+    )
+    assert "You cannot store API keys in a template." in page.text
+    assert mock_create_service_template.called is False
+
+
+def test_should_not_update_email_template_with_api_key_prefix_in_subject_or_body(
+    client_request,
+    mock_get_service_template,
+    mock_update_service_template,
+    mock_get_template_categories,
+    fake_uuid,
+    app_,
+):
+    api_key_prefix = app_.config["API_KEY_PREFIX"]
+
+    page = client_request.post(
+        ".edit_service_template",
+        service_id=SERVICE_ONE_ID,
+        template_id=fake_uuid,
+        _data={
+            "id": fake_uuid,
+            "name": "new name",
+            "subject": f"{api_key_prefix}secret",
+            "template_content": f"Body with {api_key_prefix}anothersecret",
+            "service": SERVICE_ONE_ID,
+            "template_type": "email",
+            "template_category_id": DEFAULT_TEMPLATE_CATEGORY_LOW,
+            "process_type": DEFAULT_PROCESS_TYPE,
+        },
+        _expected_status=200,
+    )
+    assert "You cannot store API keys in a template." in page.text
+    assert mock_update_service_template.called is False
+
+
 def test_should_create_sms_template_without_downgrading_unicode_characters(
     client_request, mock_create_service_template, mock_get_template_categories, app_
 ):
@@ -2451,6 +3525,7 @@ def test_should_create_sms_template_without_downgrading_unicode_characters(
         _data={
             "name": "new name",
             "template_content": msg,
+            "data_rates_notice": "none",
             "template_type": "sms",
             "service": SERVICE_ONE_ID,
             "process_type": None,
@@ -2470,6 +3545,498 @@ def test_should_create_sms_template_without_downgrading_unicode_characters(
         ANY,  # template_category_id
         use_custom_unsubscribe_url=None,
     )
+
+
+@pytest.mark.parametrize(
+    "posted_notice, expected_content",
+    [
+        (None, "Hello"),
+        ("en_fr", "Hello\n\nData rates apply. Frais de données s'appliquent."),
+        ("fr_en", "Hello\n\nFrais de données s'appliquent. Data rates apply."),
+        ("en", "Hello\n\nData rates apply."),
+        ("fr", "Hello\n\nFrais de données s'appliquent."),
+        ("none", "Hello"),
+    ],
+)
+def test_create_sms_template_appends_data_rates_notice(
+    client_request, mock_create_service_template, mock_get_template_categories, app_, posted_notice, expected_content
+):
+    data = {
+        "name": "new name",
+        "template_content": "Hello",
+        "template_category_id": TESTING_TEMPLATE_CATEGORY,
+    }
+    if posted_notice:
+        data["data_rates_notice"] = posted_notice
+
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        client_request.post(
+            ".add_service_template", service_id=SERVICE_ONE_ID, template_type="sms", _data=data, _expected_status=302
+        )
+
+    assert mock_create_service_template.call_args[0][2] == expected_content
+
+
+def test_create_sms_template_requires_data_rates_notice_with_full_url(
+    client_request, mock_create_service_template, mock_get_template_categories, app_
+):
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        page = client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="sms",
+            _data={
+                "name": "new name",
+                "template_content": "Go to https://canada.ca",
+                "data_rates_notice": "none",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+            },
+            _expected_status=200,
+        )
+
+    assert "Add a data rates note when your message contains a link" in page.select_one("#data_rates_notice-error").text
+    mock_create_service_template.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "content, expected_editor_content, expected_notice",
+    [
+        ("Hello\n\nData rates apply.", "Hello", "en"),
+        ("Hello\n\nData rates apply. Frais de données s'appliquent.", "Hello", "en_fr"),
+        ("Hello\n\nFrais de données s'appliquent. Data rates apply.", "Hello", "fr_en"),
+        ("Hello ((name))", "Hello ((name))", "none"),
+        ("Go to https://canada.ca", "Go to https://canada.ca", "none"),
+    ],
+)
+def test_edit_sms_template_splits_data_rates_notice_from_content(
+    client_request,
+    mock_get_service_template,
+    fake_uuid,
+    app_,
+    content,
+    expected_editor_content,
+    expected_notice,
+):
+    mock_get_service_template.side_effect = lambda *args, **kwargs: {
+        "data": template_json(SERVICE_ONE_ID, fake_uuid, "Two week reminder", "sms", content, process_type=None)
+    }
+
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        page = client_request.get(".edit_service_template", service_id=SERVICE_ONE_ID, template_id=fake_uuid)
+
+    assert page.select_one("input#template_content")["value"] == expected_editor_content
+    assert page.select_one("#data_rates_notice option[selected]")["value"] == expected_notice
+    assert "'sms', true);" in str(page)
+
+
+def test_edit_sms_template_data_rates_notice_options_are_labelled_by_language(
+    client_request, mock_get_service_template, fake_uuid, app_
+):
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        page = client_request.get(".edit_service_template", service_id=SERVICE_ONE_ID, template_id=fake_uuid)
+
+    options = page.select("#data_rates_notice option")
+    assert [(option["value"], normalize_spaces(option.text)) for option in options] == [
+        ("en_fr", "Bilingual, English first: Data rates apply. Frais de données s'appliquent."),
+        ("fr_en", "Bilingual, French first: Frais de données s'appliquent. Data rates apply."),
+        ("en", "English: Data rates apply."),
+        ("fr", "French: Frais de données s'appliquent."),
+        ("none", "No data rates note"),
+    ]
+    assert [option.get("data-notice-text") for option in options] == [
+        "Data rates apply. Frais de données s'appliquent.",
+        "Frais de données s'appliquent. Data rates apply.",
+        "Data rates apply.",
+        "Frais de données s'appliquent.",
+        "",
+    ]
+
+
+@pytest.mark.parametrize(
+    "posted_notice, expected_error",
+    [
+        ("en", "Too many characters. The data rates note counts toward the limit."),
+        ("none", "Too many characters"),
+    ],
+)
+def test_create_sms_template_too_big_explains_data_rates_notice(
+    client_request,
+    mock_create_service_template_content_too_big,
+    mock_get_template_categories,
+    app_,
+    posted_notice,
+    expected_error,
+):
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        page = client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="sms",
+            _data={
+                "name": "new name",
+                "template_content": "template content",
+                "data_rates_notice": posted_notice,
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+            },
+            _expected_status=200,
+        )
+
+    summary_errors = [normalize_spaces(item.text) for item in page.select("[data-testid=validation_summary] li")]
+    assert summary_errors == [f"Text message: {expected_error}"]
+
+
+# TODO: remove this test once FF_DATA_RATES_NOTICE is removed
+def test_sms_template_data_rates_notice_disabled_REMOVE_FF(
+    client_request, mock_create_service_template, mock_get_service_template, mock_get_template_categories, fake_uuid, app_
+):
+    content = "Go to https://canada.ca\n\nData rates apply."
+    mock_get_service_template.side_effect = lambda *args, **kwargs: {
+        "data": template_json(SERVICE_ONE_ID, fake_uuid, "Two week reminder", "sms", content, process_type=None)
+    }
+
+    with set_config(app_, "FF_DATA_RATES_NOTICE", False):
+        page = client_request.get(".edit_service_template", service_id=SERVICE_ONE_ID, template_id=fake_uuid)
+        client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="sms",
+            _data={
+                "name": "new name",
+                "template_content": "Go to https://canada.ca",
+                "data_rates_notice": "none",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+            },
+            _expected_status=302,
+        )
+
+    assert page.select_one("#data_rates_notice") is None
+    assert "'sms', false);" in str(page)
+    assert page.select_one("input#template_content")["value"] == content
+    assert mock_create_service_template.call_args[0][2] == "Go to https://canada.ca"
+
+
+def test_create_sms_template_with_non_link_variable_shows_data_rates_confirmation(
+    client_request, mock_create_service_template, mock_get_template_categories, app_
+):
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        page = client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="sms",
+            _data={
+                "name": "new name",
+                "template_content": "Hello ((name)) and ((code))",
+                "data_rates_notice": "none",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+                "button_pressed": "save",
+            },
+            _expected_status=200,
+        )
+
+    assert page.h1.string.strip() == "Confirm no links in variable"
+    assert [el.text for el in page.select("p .placeholder")] == ["((name))", "((code))"]
+    assert page.select_one("select#data_rates_notice option[selected]")["value"] == "none"
+    assert page.select_one("select#data_rates_notice option[value='en']")["data-notice-text"] == "Data rates apply."
+    preview = page.select_one("#data-rates-notice-preview .sms-message-wrapper")
+    assert preview is not None
+    assert "Hello ((name)) and ((code))" in normalize_spaces(preview.text)
+    assert page.select_one("input[name=data_rates_confirmation_submitted]")["value"] == "true"
+    mock_create_service_template.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "posted_notice, expected_content",
+    [
+        ("none", "Hello ((name))"),
+        ("en", "Hello ((name))\n\nData rates apply."),
+    ],
+)
+def test_create_sms_template_data_rates_confirmation_saves(
+    client_request,
+    mock_create_service_template,
+    mock_get_template_categories,
+    app_,
+    posted_notice,
+    expected_content,
+):
+    data = {
+        "name": "new name",
+        "template_content": "Hello ((name))",
+        "template_category_id": TESTING_TEMPLATE_CATEGORY,
+        "button_pressed": "save",
+        "data_rates_confirmation_submitted": "true",
+        "data_rates_notice": posted_notice,
+    }
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="sms",
+            _data=data,
+            _expected_status=302,
+        )
+
+    assert mock_create_service_template.call_args[0][2] == expected_content
+
+
+def test_create_sms_template_with_variable_and_notice_skips_confirmation(
+    client_request, mock_create_service_template, mock_get_template_categories, app_
+):
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="sms",
+            _data={
+                "name": "new name",
+                "template_content": "Hello ((name))",
+                "data_rates_notice": "en",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+                "button_pressed": "save",
+            },
+            _expected_status=302,
+        )
+
+    assert mock_create_service_template.call_args[0][2] == "Hello ((name))\n\nData rates apply."
+
+
+def test_edit_sms_template_unchanged_variable_skips_data_rates_confirmation(
+    client_request,
+    mock_get_service_template,
+    mock_update_service_template,
+    mock_get_template_categories,
+    fake_uuid,
+    app_,
+):
+    mock_get_service_template.side_effect = lambda *args, **kwargs: {
+        "data": template_json(SERVICE_ONE_ID, fake_uuid, "Reminder", "sms", "Hello ((name))")
+    }
+
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        client_request.post(
+            ".edit_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _data={
+                "name": "Updated reminder",
+                "template_content": "Hi ((name))",
+                "data_rates_notice": "none",
+                "template_category_id": DEFAULT_TEMPLATE_CATEGORY_LOW,
+                "button_pressed": "save",
+            },
+            _expected_status=302,
+        )
+
+    mock_update_service_template.assert_called_once()
+
+
+def test_edit_sms_template_adding_variable_shows_data_rates_confirmation_after_breaking_change(
+    client_request,
+    mock_get_service_template,
+    mock_update_service_template,
+    mock_get_template_categories,
+    fake_uuid,
+    app_,
+):
+    mock_get_service_template.side_effect = lambda *args, **kwargs: {
+        "data": template_json(SERVICE_ONE_ID, fake_uuid, "Reminder", "sms", "Hello ((name))")
+    }
+
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        page = client_request.post(
+            ".edit_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _data={
+                "name": "Reminder",
+                "template_content": "Hello ((name)) ((code))",
+                "data_rates_notice": "none",
+                "template_category_id": DEFAULT_TEMPLATE_CATEGORY_LOW,
+                "confirm": "true",
+                "button_pressed": "save",
+            },
+            _expected_status=200,
+        )
+
+    assert page.h1.string.strip() == "Confirm no links in variable"
+    assert [el.text for el in page.select("p .placeholder")] == ["((name))", "((code))"]
+    assert page.select_one("input[name=confirm]")["value"] == "true"
+    mock_update_service_template.assert_not_called()
+
+
+def test_edit_sms_template_adding_link_variable_and_notice_saves_after_breaking_change(
+    client_request,
+    mock_get_service_template,
+    mock_update_service_template,
+    mock_get_template_categories,
+    fake_uuid,
+    app_,
+):
+    mock_get_service_template.side_effect = lambda *args, **kwargs: {
+        "data": template_json(SERVICE_ONE_ID, fake_uuid, "Reminder", "sms", "Hello")
+    }
+
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        breaking_page = client_request.post(
+            ".edit_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _data={
+                "name": "Reminder",
+                "template_content": "Hello ((url))",
+                "data_rates_notice": "en",
+                "template_category_id": DEFAULT_TEMPLATE_CATEGORY_LOW,
+                "button_pressed": "save",
+            },
+            _expected_status=200,
+        )
+
+        assert breaking_page.h1.string.strip() == "Confirm changes"
+        assert breaking_page.select_one("input[name=template_content]")["value"] == "Hello ((url))"
+        assert breaking_page.select_one("input[name=data_rates_notice]")["value"] == "en"
+
+        confirm_data = {
+            inp["name"]: inp["value"]
+            for inp in breaking_page.select("form input[type=hidden]")
+            if inp.get("name") and inp["name"] != "csrf_token"
+        }
+        client_request.post(
+            ".edit_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _data=confirm_data,
+            _expected_status=302,
+        )
+
+    assert mock_update_service_template.call_args[0][3] == "Hello ((url))\n\nData rates apply."
+
+
+def test_edit_sms_template_removing_notice_with_variable_shows_data_rates_confirmation(
+    client_request,
+    mock_get_service_template,
+    mock_update_service_template,
+    mock_get_template_categories,
+    fake_uuid,
+    app_,
+):
+    mock_get_service_template.side_effect = lambda *args, **kwargs: {
+        "data": template_json(SERVICE_ONE_ID, fake_uuid, "Reminder", "sms", "Hello ((name))\n\nData rates apply.")
+    }
+
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        page = client_request.post(
+            ".edit_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_id=fake_uuid,
+            _data={
+                "name": "Reminder",
+                "template_content": "Hello ((name))",
+                "data_rates_notice": "none",
+                "template_category_id": DEFAULT_TEMPLATE_CATEGORY_LOW,
+                "button_pressed": "save",
+            },
+            _expected_status=200,
+        )
+
+    assert page.h1.string.strip() == "Confirm no links in variable"
+    assert [el.text for el in page.select("p .placeholder")] == ["((name))"]
+    mock_update_service_template.assert_not_called()
+
+
+def test_preview_sms_template_with_variable_confirms_only_on_save(
+    client_request,
+    mock_create_service_template,
+    mock_get_template_categories,
+    mocker,
+    app_,
+):
+    stored_preview = {}
+
+    def fake_set_preview(data, service_id, template_id=None):
+        stored_preview[(service_id, template_id)] = data
+
+    def fake_get_preview(service_id, template_id=None):
+        return dict(stored_preview.get((service_id, template_id), {}))
+
+    mocker.patch("app.main.views.templates.set_preview_data", side_effect=fake_set_preview)
+    mocker.patch("app.main.views.templates.get_preview_data", side_effect=fake_get_preview)
+
+    # TODO: remove set_config once FF_DATA_RATES_NOTICE is removed
+    with set_config(app_, "FF_DATA_RATES_NOTICE", True):
+        # Clicking Preview skips confirmation and redirects to preview page
+        client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="sms",
+            _data={
+                "name": "new name",
+                "template_content": "Hello ((name))",
+                "data_rates_notice": "none",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+                "button_pressed": "preview",
+            },
+            _expected_status=302,
+            _expected_redirect=url_for("main.preview_template", service_id=SERVICE_ONE_ID),
+        )
+
+        # Clicking Save on Preview shows confirmation page
+        page = client_request.post(
+            ".preview_template",
+            service_id=SERVICE_ONE_ID,
+            _data={"button_pressed": "save"},
+            _expected_status=200,
+        )
+        assert page.h1.string.strip() == "Confirm no links in variable"
+        assert [el.text for el in page.select("p .placeholder")] == ["((name))"]
+        mock_create_service_template.assert_not_called()
+
+        # Selecting a data rates note on confirmation page appends it and saves
+        client_request.post(
+            ".preview_template",
+            service_id=SERVICE_ONE_ID,
+            _data={
+                "button_pressed": "save",
+                "data_rates_confirmation_submitted": "true",
+                "data_rates_notice": "fr",
+            },
+            _expected_status=302,
+        )
+
+    assert mock_create_service_template.call_args[0][2] == "Hello ((name))\n\nFrais de données s'appliquent."
+
+
+# TODO: remove this test once FF_DATA_RATES_NOTICE is removed
+def test_create_sms_template_with_variable_confirmation_disabled_REMOVE_FF(
+    client_request, mock_create_service_template, mock_get_template_categories, app_
+):
+    with set_config(app_, "FF_DATA_RATES_NOTICE", False):
+        client_request.post(
+            ".add_service_template",
+            service_id=SERVICE_ONE_ID,
+            template_type="sms",
+            _data={
+                "name": "new name",
+                "template_content": "Hello ((name))",
+                "data_rates_notice": "none",
+                "template_category_id": TESTING_TEMPLATE_CATEGORY,
+                "button_pressed": "save",
+            },
+            _expected_status=302,
+        )
+
+    assert mock_create_service_template.call_args[0][2] == "Hello ((name))"
 
 
 def test_should_show_message_before_redacting_template(
@@ -2735,7 +4302,7 @@ class TestAnnualLimits:
         "remaining_daily, remaining_annual, buttons_shown",
         [
             (10, 100, True),  # Within both limits
-            (0, 100, False),  # Exceeds daily limit
+            (0, 100, True),  # Exceeds daily limit, can still schedule for a later day
             (10, 0, False),  # Exceeds annual limit
             (0, 0, False),  # Exceeds both limits
             (1, 1, True),  # Exactly at both limits
@@ -2793,19 +4360,22 @@ class TestAnnualLimits:
             assert page.find(attrs={"data-testid": "send-buttons"}) is None
 
     @pytest.mark.parametrize(
-        "remaining_daily, remaining_annual, buttons_shown",
+        "remaining_daily, remaining_annual, daily_limit, buttons_shown",
         [
-            (3, 100, True),  # Daily remaining >= fragment_count (3), buttons shown
-            (2, 100, False),  # Daily remaining < fragment_count (3), buttons hidden
-            (1, 100, False),  # Daily remaining < fragment_count (3), buttons hidden
-            (0, 100, False),  # Daily remaining = 0, buttons hidden
-            (100, 3, True),  # Annual remaining >= fragment_count (3), buttons shown
-            (100, 2, False),  # Annual remaining < fragment_count (3), buttons hidden
-            (100, 0, False),  # Annual remaining = 0, buttons hidden
-            (2, 2, False),  # Both below fragment_count, buttons hidden
+            (3, 100, 1000, True),  # Daily remaining >= fragment_count (3), buttons shown
+            (2, 100, 1000, True),  # Daily remaining < fragment_count (3), can still schedule for a later day
+            (1, 100, 1000, True),  # Daily remaining < fragment_count (3), can still schedule for a later day
+            (0, 100, 1000, True),  # Daily remaining = 0, can still schedule for a later day
+            (100, 3, 1000, True),  # Annual remaining >= fragment_count (3), buttons shown
+            (100, 2, 1000, False),  # Annual remaining < fragment_count (3), buttons hidden
+            (100, 0, 1000, False),  # Annual remaining = 0, buttons hidden
+            (2, 2, 1000, False),  # Both below fragment_count, buttons hidden
+            (2, 100, 2, False),  # Daily limit < fragment_count (3), can never be sent, buttons hidden
+            (0, 100, 2, False),  # Daily limit < fragment_count (3), can never be sent, buttons hidden
+            (3, 100, 3, True),  # Daily limit = fragment_count (3), buttons shown
         ],
     )
-    def test_should_hide_send_buttons_when_billable_units_enabled_and_remaining_below_fragment_count(
+    def test_should_hide_send_buttons_when_remaining_below_fragment_count(
         self,
         client_request,
         mock_get_template_folders,
@@ -2813,14 +4383,12 @@ class TestAnnualLimits:
         fake_uuid,
         remaining_daily,
         remaining_annual,
+        daily_limit,
         buttons_shown,
         mocker,
-        app_,
     ):
-        """When FF_USE_BILLABLE_UNITS is enabled and the template is SMS, the send buttons
-        should be hidden if remaining billable units are less than the template's fragment count."""
-        app_.config["FF_USE_BILLABLE_UNITS"] = True
-
+        """For SMS templates, the send buttons should be hidden if remaining annual billable units, or the whole
+        daily limit, are less than the template's fragment count."""
         # Create a long SMS template that will produce 3 fragments
         long_content = "A" * 400  # 400 chars → 3 SMS fragments
         mocker.patch(
@@ -2848,72 +4416,7 @@ class TestAnnualLimits:
             },
             "sms": {
                 "annual": {"limit": 1000, "sent": 0, "remaining": remaining_annual},
-                "daily": {"limit": 1000, "sent": 0, "remaining": remaining_daily},
-            },
-        }
-
-        page = client_request.get(
-            ".view_template",
-            service_id=SERVICE_ONE_ID,
-            template_id=fake_uuid,
-            _test_page_title=False,
-        )
-        if buttons_shown:
-            assert page.find(attrs={"data-testid": "send-buttons"}) is not None
-        else:
-            assert page.find(attrs={"data-testid": "send-buttons"}) is None
-
-    @pytest.mark.parametrize(
-        "remaining_daily, remaining_annual, buttons_shown",
-        [
-            (2, 100, True),  # Daily remaining = 2 > 0, buttons shown (fragment_count not checked)
-            (1, 1, True),  # Both remaining = 1 > 0, buttons shown
-        ],
-    )
-    def test_should_not_check_fragment_count_when_billable_units_disabled(
-        self,
-        client_request,
-        mock_get_template_folders,
-        mock_notification_counts_client,
-        fake_uuid,
-        remaining_daily,
-        remaining_annual,
-        buttons_shown,
-        mocker,
-        app_,
-    ):
-        """When FF_USE_BILLABLE_UNITS is disabled, the send buttons should be shown
-        as long as remaining > 0, regardless of fragment count."""
-        app_.config["FF_USE_BILLABLE_UNITS"] = False
-
-        # Create a long SMS template that will produce 3 fragments
-        long_content = "A" * 400
-        mocker.patch(
-            "app.service_api_client.get_service_template",
-            return_value={
-                "data": template_json(
-                    SERVICE_ONE_ID,
-                    fake_uuid,
-                    name="Long SMS",
-                    type_="sms",
-                    content=long_content,
-                )
-            },
-        )
-        mocker.patch(
-            "app.template_category_api_client.get_all_template_categories",
-            return_value=[],
-        )
-
-        current_user.verified_phonenumber = True
-        mock_notification_counts_client.get_limit_stats.return_value = {
-            "email": {
-                "annual": {"limit": 1000, "sent": 0, "remaining": remaining_annual},
-                "daily": {"limit": 1000, "sent": 0, "remaining": remaining_daily},
-            },
-            "sms": {
-                "annual": {"limit": 1000, "sent": 0, "remaining": remaining_annual},
-                "daily": {"limit": 1000, "sent": 0, "remaining": remaining_daily},
+                "daily": {"limit": daily_limit, "sent": 0, "remaining": remaining_daily},
             },
         }
 
@@ -2956,7 +4459,7 @@ class TestAnnualLimits:
             (0, 2, "This message exceeds your annual limit."),
         ],
     )
-    def test_heading_text_when_billable_units_enabled_and_remaining_below_fragment_count(
+    def test_heading_text_when_remaining_below_fragment_count(
         self,
         client_request,
         mock_get_template_folders,
@@ -2966,13 +4469,10 @@ class TestAnnualLimits:
         remaining_annual,
         expected_heading,
         mocker,
-        app_,
     ):
-        """When FF_USE_BILLABLE_UNITS is enabled and remaining billable units are less than the
+        """When remaining billable units are less than the
         template's fragment count, the heading should indicate the message is too long rather
         than saying sending is paused."""
-        app_.config["FF_USE_BILLABLE_UNITS"] = True
-
         # Create a long SMS template that will produce 3 fragments
         long_content = "A" * 400
         mocker.patch(
@@ -3023,11 +4523,8 @@ def test_heading_text_daily_limit_paused_during_edt(
     mock_notification_counts_client,
     fake_uuid,
     mocker,
-    app_,
 ):
     """When in EDT (summer), the daily limit reset time should show 8PM instead of 7PM."""
-    app_.config["FF_USE_BILLABLE_UNITS"] = True
-
     long_content = "A" * 400
     mocker.patch(
         "app.service_api_client.get_service_template",
@@ -3076,12 +4573,9 @@ def test_heading_text_daily_limit_paused_during_edt(
         mock_notification_counts_client,
         fake_uuid,
         mocker,
-        app_,
     ):
-        """When FF_USE_BILLABLE_UNITS is enabled and the template has no placeholders,
+        """When the template has no placeholders,
         the fragment count should display as plain 'X text messages.'"""
-        app_.config["FF_USE_BILLABLE_UNITS"] = True
-
         mocker.patch(
             "app.service_api_client.get_service_template",
             return_value={
@@ -3122,12 +4616,9 @@ def test_heading_text_daily_limit_paused_during_edt(
         mock_notification_counts_client,
         fake_uuid,
         mocker,
-        app_,
     ):
-        """When FF_USE_BILLABLE_UNITS is enabled and the template has personalisation variables,
+        """When the template has personalisation variables,
         the fragment count should display as 'Estimate: X text messages. Custom content may increase length.'"""
-        app_.config["FF_USE_BILLABLE_UNITS"] = True
-
         mocker.patch(
             "app.service_api_client.get_service_template",
             return_value={
@@ -3576,8 +5067,10 @@ class TestCreateFromSampleTemplate:
 class TestOneClickUnsubscribe:
     """Tests for the one-click unsubscribe header feature."""
 
+    @pytest.mark.parametrize("placeholder", ["unsubscribe_url", "unsub_link"])
     def test_one_click_unsub_checkbox_shown_when_placeholder_in_content(
         self,
+        placeholder,
         client_request,
         mock_get_template_categories,
         mock_get_limit_stats,
@@ -3595,7 +5088,7 @@ class TestOneClickUnsubscribe:
                     SERVICE_ONE_ID,
                     fake_uuid,
                     type_="email",
-                    content="Hello ((unsubscribe_url))",
+                    content=f"Hello (({placeholder}))",
                     subject="Subject",
                 )
             },
@@ -3743,7 +5236,8 @@ class TestOneClickUnsubscribe:
             _follow_redirects=True,
         )
 
-        mock_create_service_template.assert_called_once_with(
+        mock_create_service_template.assert_called_once()
+        assert mock_create_service_template.call_args.args == (
             "My email template",
             "email",
             "Body with ((unsubscribe_url))",
@@ -3752,8 +5246,8 @@ class TestOneClickUnsubscribe:
             None,
             None,
             TESTING_TEMPLATE_CATEGORY,
-            use_custom_unsubscribe_url=True,
         )
+        assert mock_create_service_template.call_args.kwargs["use_custom_unsubscribe_url"] is True
 
     def test_edit_email_template_with_use_custom_unsubscribe_url_checked(
         self,

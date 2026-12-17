@@ -16,44 +16,21 @@ export const FORMATTING_OPTIONS = {
     CONDITIONAL_BLOCK: { testId: 'rte-conditional_block', labelEn: 'Conditional section', labelFr: 'Section conditionnelle' },
 };
 
-// label: "Heading",
-// label: "Subheading",
-// label: "Variable",
-// label: "Bold",
-// label: "Italic",
-// label: "Bulleted List",
-// label: "Numbered List",
-// label: "Link",
-// label: "Section break",
-// label: "Blockquote",
-// label: "English content",
-// label: "French content",
-// label: "Conditional section",
-// label: "Conditional text",
-// label: "Conditional",
-// label: "Right-to-left text",
-// label: "Titre",
-// label: "Sous titre",
-// label: "Variable",
-// label: "Gras",
-// label: "Italique",
-// label: "Liste à puces",
-// label: "Liste numérotée",
-// label: "Lien",
-// label: "Saut de section",
-// label: "Bloc en retrait",
-// label: "Contenu en anglais",
-// label: "Contenu en français",
-// label: "Section conditionnelle",
-// label: "Texte conditionnel",
-// label: "Conditionnel",
-// label: "Afficher de droite à gauche",
 // Parts of the component a user can interact with
 let Components = {
     Toolbar: () => cy.getByTestId('rte-toolbar'),
     Editor: () => cy.getByTestId('rte-editor').find('[contenteditable]').first(),
     MarkdownEditor: () => cy.getByTestId('template-content'),
     LiveRegion: () => cy.getByTestId('rte-liveregion'),
+    InfoButton: () => cy.getByTestId('rte-info'),
+    InfoPane: () => cy.get('.info-pane'),
+    InfoPaneTabs: () => cy.get('.info-pane nav a'),
+    InfoPaneTab: (id) => cy.get(`.info-pane nav a[href="#${id}"]`),
+    InfoPaneSections: () => cy.get('.info-pane section'),
+    InfoPaneSection: (id) => cy.get(`.info-pane section#${id}`),
+    InfoPaneClosed: () => cy.get('.info-pane')
+        .should('have.attr', 'aria-hidden', 'true')
+        .and('have.attr', 'inert'),
     // toolbar buttons
     ToolbarButtons: () => {
         // loop thtought FORMATTING_OPTIONS and get a list of cypress elements for each and return them
@@ -82,6 +59,7 @@ let Components = {
     ConditionalInlineButton: () => cy.getByTestId(FORMATTING_OPTIONS.CONDITIONAL_INLINE.testId),
     ConditionalBlockButton: () => cy.getByTestId(FORMATTING_OPTIONS.CONDITIONAL_BLOCK.testId),
     ViewMarkdownButton: () => cy.getByTestId('rte-toggle-markdown'),
+    EditorAnnouncer: () => cy.getByTestId('tiptap-editor-label-cursor-announcer'),
     //link modal buttons
     LinkModal: {
         Modal: () => cy.getByTestId('link-modal'),
@@ -106,6 +84,7 @@ let Actions = {
 
 let RichTextEditor = {
     URL: '/_storybook?component=text-editor-tiptap',
+    URL_SMS: '/_storybook?component=text-editor-tiptap-sms',
     Components,
     ...Actions
 };

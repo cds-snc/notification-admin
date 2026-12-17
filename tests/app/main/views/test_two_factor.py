@@ -309,14 +309,12 @@ def test_should_login_user_when_multiple_valid_email_codes_exist(
     assert response.status_code == 302
 
 
-def test_sms_two_factor_should_set_password_when_new_password_exists_in_session(
+def test_sms_two_factor_should_return_to_new_password_page_during_password_reset(
     client,
     api_user_active,
     mock_get_user,
     mock_check_verify_code,
-    mock_get_services_with_one_service,
     mock_update_user_password,
-    mock_create_event,
     mock_get_security_keys,
     mock_get_login_events,
 ):
@@ -324,41 +322,46 @@ def test_sms_two_factor_should_set_password_when_new_password_exists_in_session(
         session["user_details"] = {
             "id": api_user_active["id"],
             "email": api_user_active["email_address"],
-            "password": "changedpassword",
-            "loginData": {"location": None},
+            "password_reset_token": "the.reset.token",
         }
 
     response = client.post(url_for("main.two_factor_sms_sent"), data={"two_factor_code": "12345"})
     assert response.status_code == 302
-    assert response.location == url_for("main.show_accounts_or_dashboard")
+    assert response.location == url_for("main.new_password", token="the.reset.token")
 
-    mock_update_user_password.assert_called_once_with(api_user_active["id"], "changedpassword", {"location": None})
+    mock_check_verify_code.assert_called_once_with(api_user_active["id"], "12345", "sms")
+    assert not mock_update_user_password.called
+    with client.session_transaction() as session:
+        # not signed in until the new password is set
+        assert "current_session_id" not in session
+        assert session["user_details"] == {
+            "id": api_user_active["id"],
+            "email": api_user_active["email_address"],
+            "password_reset_token": "the.reset.token",
+            "password_reset_two_factor_passed": True,
+        }
 
 
-def test_email_two_factor_should_set_password_when_new_password_exists_in_session(
+def test_email_two_factor_should_not_be_used_during_password_reset(
     client,
     api_user_active,
     mock_get_user,
     mock_check_verify_code,
-    mock_get_services_with_one_service,
-    mock_update_user_password,
-    mock_create_event,
-    mock_get_security_keys,
-    mock_get_login_events,
 ):
     with client.session_transaction() as session:
         session["user_details"] = {
             "id": api_user_active["id"],
             "email": api_user_active["email_address"],
-            "password": "changedpassword",
-            "loginData": {"location": None},
+            "password_reset_token": "the.reset.token",
         }
 
     response = client.post(url_for("main.two_factor_email_sent"), data={"two_factor_code": "12345"})
     assert response.status_code == 302
-    assert response.location == url_for("main.show_accounts_or_dashboard")
+    assert response.location == url_for("main.two_factor_sms_sent")
 
-    mock_update_user_password.assert_called_once_with(api_user_active["id"], "changedpassword", {"location": None})
+    assert not mock_check_verify_code.called
+    with client.session_transaction() as session:
+        assert "current_session_id" not in session
 
 
 def test_two_factor_returns_error_when_user_is_locked(

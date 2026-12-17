@@ -16,7 +16,6 @@ class InviteApiClient(NotifyAdminAPIClient):
         service_id,
         email_address,
         permissions,
-        auth_type,
         folder_permissions,
     ):
         data = {
@@ -24,7 +23,6 @@ class InviteApiClient(NotifyAdminAPIClient):
             "email_address": email_address,
             "from_user": invite_from_id,
             "permissions": ",".join(sorted(translate_permissions_from_admin_roles_to_db(permissions))),
-            "auth_type": auth_type,
             "invite_link_host": self.admin_url,
             "folder_permissions": folder_permissions,
         }

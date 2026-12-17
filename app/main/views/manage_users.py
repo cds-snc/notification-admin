@@ -12,7 +12,7 @@ from flask_babel import lazy_gettext as _l
 from flask_login import current_user
 from notifications_python_client.errors import HTTPError
 
-from app import current_service, service_api_client, user_api_client
+from app import current_service, service_api_client
 from app.event_handlers import (
     create_email_change_event,
     create_mobile_number_change_event,
@@ -54,23 +54,13 @@ def invite_user(service_id):
         all_template_folders=current_service.all_template_folders,
         folder_permissions=[f["id"] for f in current_service.all_template_folders],
     )
-    # assume email_auth - this will be updated when the user provides their phone number or not
-    form.login_authentication.data = "email_auth"
-
-    current_app.logger.info(
-        "User {} attempting to invite user to service {} using 2FA {}".format(
-            current_user.id, service_id, form.login_authentication.data
-        )
-    )
+    current_app.logger.info("User {} attempting to invite user to service {}".format(current_user.id, service_id))
     if form.validate_on_submit():
-        email_address = form.email_address.data
-        existing_user = user_api_client.get_user_by_email_or_none(email_address)
         invited_user = InvitedUser.create(
             current_user.id,
             service_id,
-            email_address,
+            form.email_address.data,
             form.permissions,
-            existing_user["auth_type"] if existing_user else form.login_authentication.data,
             form.folder_permissions.data,
         )
 

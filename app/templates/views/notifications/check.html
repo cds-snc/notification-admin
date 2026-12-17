@@ -2,6 +2,7 @@
 {% from "components/banner.html" import banner_wrapper %}
 {% from "components/links.html" import content_link %}
 {% from "components/message-count-label.html" import message_count_label %}
+{% from "components/new-feature.html" import new_feature %}
 {% from "components/page-header.html" import govuk_back_link, page_header %}
 {% from "components/remaining-messages-summary.html" import remaining_messages_summary with context %}
 
@@ -89,28 +90,53 @@
     ) }}
   {% endif %}
 
+  {% set can_schedule = not error and not help and template.template_type in ['email', 'sms'] %}
+  {% set schedule_only = can_schedule and can_only_schedule_for_later_day %}
+
+  {% include "partials/template-attachments-warning.html" %}
+
   {% if template %}
     {{ template|string|translate_preview_template }}
-    {% if config['FF_USE_BILLABLE_UNITS'] and template.template_type == 'sms' and not error %}
+    {% include "partials/template-attachments-list.html" %}
+    {% if template.template_type == 'sms' and not error %}
       <div class="mb-6 max-w-[464px]" data-testid="sms-sending-info">
         {% if sms_parts_to_send %}
           <div class="flex items-baseline border-b border-gray-300 py-4 gap-4 text-small" data-testid="sms-message-count">
             <i aria-hidden="true" class="fa-solid fa-comment-dots"></i>
             <span>
               {% if sms_parts_to_send == 1 %}
-                {{ _("Total: 1 text message part.") }}
+                {{ _("Counted as 1 text message part.") }}
               {% else %}
-                {{ _("Total: {} text message parts.").format(sms_parts_to_send) }}
+                {{ _("Counted as {} text message parts.").format(sms_parts_to_send) }}
               {% endif %}
             </span>
           </div>
         {% endif %}
-        {{ remaining_messages_summary(sms_daily_limit, sms_daily_used, sms_yearly_limit, sms_yearly_used, 'sms', show_links=False, verbose=True, use_billable_units=True) }}
+        {{ remaining_messages_summary(sms_daily_limit, sms_daily_used, sms_yearly_limit, sms_yearly_used, 'sms', show_links=False, verbose=True) }}
       </div>
     {% endif %}
   {% endif %}
 
-  <div class="js-stick-at-bottom-when-scrolling">
+  <div class="{{ 'mb-12 clear-both contain-floats' if can_schedule else 'js-stick-at-bottom-when-scrolling' }}">
+    {% if schedule_only %}
+      {# Sits next to the scheduler because it explains why scheduling is the only option #}
+      {% set cannot_send_today_title = _('You cannot send this text message today') if template.template_type == 'sms' else _('You cannot send this email message today') %}
+      <section data-testid="exceeds-daily-schedule-later">
+        <h2 class="heading-medium">{{ cannot_send_today_title }}</h2>
+        <p>
+          {{ _("This would go over your daily limit. Schedule this message for after {} Eastern Time. Check {}.").format(time_to_reset[current_lang],
+          content_link(_("your current local time"), _('https://nrc.canada.ca/en/web-clock/'), is_external_link=true)) }}
+        </p>
+      </section>
+    {% elif can_schedule %}
+      {% call new_feature(
+        title=_("You can now schedule a message to one recipient for a later time."),
+        anchored_to="schedule-one-off-send",
+        lifespan="2026-12-14",
+        position="before"
+      ) %}
+      {% endcall %}
+    {% endif %}
     <form method="post" enctype="multipart/form-data" action="{{url_for(
         'main.send_notification',
         service_id=current_service.id,
@@ -118,11 +144,32 @@
         help='3' if help else 0
       )}}" class='page-footer'>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-      {% if not error %}
-        {% if config['FF_USE_BILLABLE_UNITS'] and template.template_type == 'sms' %}
-          <button type="submit" class="button">{{ _("Send text message") }}</button>
-        {% else %}
-          <button type="submit" class="button">{{ _("Send") }} 1 {{ message_count_label(1, template.template_type, suffix='') }}</button>
+      {% if can_schedule %}
+        <input type="hidden" id="scheduled_for" name="scheduled_for" value=""/>
+      {% endif %}
+      {% if schedule_only %}
+        {# Over what's left of today's limit, so the only option is to schedule it #}
+        <input type="hidden" name="schedule_only" value="true"/>
+        <div id="js-schedule-send-at" data-module="webpack-loader" data-webpack-loader="Scheduler"></div>
+        <button type="submit" class="button" id="js-schedule-button">
+          {{ _('Schedule') }}
+        </button>
+      {% else %}
+        {% if not error %}
+          {% if template.template_type == 'sms' %}
+            <button type="submit" class="button" id="js-send-now-button">{{ _("Send text message") }}</button>
+          {% else %}
+            <button type="submit" class="button" id="js-send-now-button">{{ _("Send") }} 1 {{ message_count_label(1, template.template_type, suffix='') }}</button>
+          {% endif %}
+        {% endif %}
+        {% if can_schedule %}
+          <button type="button" class="button button-secondary [anchor-name:--schedule-one-off-send]" id="js-send-later-button">
+            {{ _('Schedule for later') }}
+          </button>
+          <div id="js-schedule-send-at" class="hidden mt-12" data-module="webpack-loader" data-webpack-loader="Scheduler"></div>
+          <button type="submit" class="button hidden" id="js-schedule-button">
+            {{ _('Schedule') }}
+          </button>
         {% endif %}
       {% endif %}
       {% if template.template_type == 'letter' %}
@@ -131,4 +178,11 @@
     </form>
   </div>
 
+{% endblock %}
+
+{% block page_script %}
+  {{ super() }}
+  {% if not error and not help and template and template.template_type in ['email', 'sms'] %}
+    <script nonce="{{ request_nonce }}" type="module" src="{% if vite_dev_server %}http://localhost:5173/app/assets/javascripts/scheduler/scheduler.js{% else %}{{ asset_url('javascripts/scheduler.min.js') }}{% endif %}"></script>
+  {% endif %}
 {% endblock %}

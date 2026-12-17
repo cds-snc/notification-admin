@@ -3,10 +3,6 @@ import re
 from unittest.mock import ANY
 
 import pytest
-from bs4 import BeautifulSoup
-from flask import url_for
-from freezegun import freeze_time
-
 from app.main.views.dashboard import (
     aggregate_by_type_daily,
     aggregate_notifications_stats,
@@ -17,9 +13,14 @@ from app.main.views.dashboard import (
     get_dashboard_totals,
     get_free_paid_breakdown_for_billable_units,
 )
-from tests import validate_route_permission, validate_route_permission_with_client
+from bs4 import BeautifulSoup
+from flask import url_for
+from freezegun import freeze_time
+
+from tests import job_json, validate_route_permission, validate_route_permission_with_client
 from tests.conftest import (
     SERVICE_ONE_ID,
+    TEMPLATE_ONE_ID,
     ClientRequest,
     a11y_test,
     create_active_caseworking_user,
@@ -314,7 +315,7 @@ def test_should_show_monthly_breakdown_of_template_usage(
 ):
     page = client_request.get("main.template_usage", service_id=SERVICE_ONE_ID, **extra_args)
 
-    mock_get_monthly_template_usage.assert_called_once_with(SERVICE_ONE_ID, 2016)
+    mock_get_monthly_template_usage.assert_called_once_with(SERVICE_ONE_ID, 2016, page=1, page_size=50)
 
     table_rows = page.select("tbody tr")
 
@@ -322,6 +323,72 @@ def test_should_show_monthly_breakdown_of_template_usage(
 
     assert len(table_rows) == len(["April"])
     assert len(page.select(".table-no-data")) == len(["May", "June", "July"])
+
+
+def test_template_usage_shows_pagination_links(
+    client_request,
+    mocker,
+    fake_uuid,
+):
+    mocker.patch(
+        "app.template_statistics_client.get_monthly_template_usage_for_service",
+        return_value={
+            "data": [
+                {
+                    "template_id": fake_uuid,
+                    "month": 4,
+                    "year": 2016,
+                    "count": 5,
+                    "name": "Template",
+                    "type": "sms",
+                }
+            ],
+            "total": 75,
+            "page": 1,
+            "page_size": 50,
+            "links": {"next": "page 2"},
+        },
+    )
+
+    page = client_request.get("main.template_usage", service_id=SERVICE_ONE_ID)
+
+    nav = page.select_one(".previous-and-next-navigation")
+    assert nav is not None
+    assert nav.select_one(".next-page") is not None
+    assert nav.select_one(".previous-page") is None
+
+
+def test_template_usage_page_2_shows_prev_link(
+    client_request,
+    mocker,
+    fake_uuid,
+):
+    mocker.patch(
+        "app.template_statistics_client.get_monthly_template_usage_for_service",
+        return_value={
+            "data": [
+                {
+                    "template_id": fake_uuid,
+                    "month": 4,
+                    "year": 2016,
+                    "count": 5,
+                    "name": "Template",
+                    "type": "sms",
+                }
+            ],
+            "total": 75,
+            "page": 2,
+            "page_size": 50,
+            "links": {"prev": "page 1"},
+        },
+    )
+
+    page = client_request.get("main.template_usage", service_id=SERVICE_ONE_ID, page=2)
+
+    nav = page.select_one(".previous-and-next-navigation")
+    assert nav is not None
+    assert nav.select_one(".previous-page") is not None
+    assert nav.select_one(".next-page") is None
 
 
 def test_anyone_can_see_monthly_breakdown(
@@ -347,13 +414,6 @@ def test_anyone_can_see_monthly_breakdown(
     )
 
 
-@pytest.mark.parametrize(
-    "use_billable_units, expected_sms_label",
-    [
-        (True, "text message parts"),
-        (False, "text messages"),
-    ],
-)
 def test_monthly_shows_letters_in_breakdown(
     client_request,
     service_one,
@@ -361,20 +421,16 @@ def test_monthly_shows_letters_in_breakdown(
     mock_get_monthly_notification_stats,
     mock_get_service_statistics,
     mock_get_template_statistics,
-    app_,
-    use_billable_units,
-    expected_sms_label,
 ):
     mocker.patch("app.main.views.dashboard.annual_limit_client.get_all_notification_counts", return_value={"data": service_one})
     mocker.patch("app.billing_api_client.get_billable_units", return_value=[])
 
-    with set_config(app_, "FF_USE_BILLABLE_UNITS", use_billable_units):
-        page = client_request.get("main.monthly", service_id=service_one["id"])
+    page = client_request.get("main.monthly", service_id=service_one["id"])
 
     columns = page.select(".table-field-left-aligned .big-number-label")
 
     assert normalize_spaces(columns[2].text) == "emails"
-    assert normalize_spaces(columns[3].text) == expected_sms_label
+    assert normalize_spaces(columns[3].text) == "text message parts"
 
 
 @pytest.mark.parametrize(
@@ -403,7 +459,7 @@ def test_stats_pages_show_last_3_years(
     )
 
     assert normalize_spaces(page.select_one(".pill").text) == (
-        "2012 to 2013 fiscal year " "2013 to 2014 fiscal year " "2014 to 2015 fiscal year"
+        "2012 to 2013 fiscal year 2013 to 2014 fiscal year 2014 to 2015 fiscal year"
     )
 
 
@@ -423,14 +479,13 @@ def test_monthly_has_equal_length_tables(
 
 
 @freeze_time("2024-04-30 12:00:00")
-def test_monthly_shows_sms_billable_units_when_ff_enabled(
+def test_monthly_shows_sms_billable_units(
     client_request,
     service_one,
     mocker,
     mock_get_service_statistics,
     app_,
 ):
-    # TODO FF_USE_BILLABLE_UNITS removal - Remove this test when feature flag is removed
     mocker.patch(
         "app.service_api_client.get_monthly_notification_stats",
         return_value={
@@ -473,7 +528,7 @@ def test_monthly_shows_sms_billable_units_when_ff_enabled(
         ],
     )
 
-    with set_config(app_, "FF_USE_BILLABLE_UNITS", True), set_config(app_, "REDIS_ENABLED", True):
+    with set_config(app_, "REDIS_ENABLED", True):
         page = client_request.get("main.monthly", service_id=service_one["id"])
 
     email_count = page.select_one('[data-testid="monthly-email-count"]')
@@ -491,51 +546,6 @@ def test_monthly_shows_sms_billable_units_when_ff_enabled(
     # This is calculated identically to the dashboard: Redis fiscal-year-to-yesterday + today's template stats.
     sms_annual_box = page.select_one('[data-testid="annual-sms-overview"]')
     assert normalize_spaces(sms_annual_box.find(class_="rm-used").text) == "225"
-
-
-@freeze_time("2024-04-30 12:00:00")
-def test_monthly_shows_sms_requested_count_when_ff_disabled(
-    client_request,
-    service_one,
-    mocker,
-    mock_get_service_statistics,
-    app_,
-):
-    # TODO FF_USE_BILLABLE_UNITS removal - Remove this test when feature flag is removed
-    mocker.patch(
-        "app.service_api_client.get_monthly_notification_stats",
-        return_value={
-            "data": {
-                "2024-04": {
-                    "email": {"sending": 5, "delivered": 95},
-                    "sms": {"sending": 10, "delivered": 90},
-                    "letter": {},
-                }
-            }
-        },
-    )
-    mocker.patch(
-        "app.main.views.dashboard.annual_limit_client.get_all_notification_counts",
-        return_value={"sms_delivered": 0, "sms_failed": 0, "email_delivered": 0, "email_failed": 0},
-    )
-    mock_billing = mocker.patch("app.billing_api_client.get_billable_units")
-
-    with set_config(app_, "FF_USE_BILLABLE_UNITS", False):
-        page = client_request.get("main.monthly", service_id=service_one["id"])
-
-    # billing_api_client.get_billable_units should NOT be called when FF is disabled
-    mock_billing.assert_not_called()
-
-    email_count = page.select_one('[data-testid="monthly-email-count"]')
-    sms_count = page.select_one('[data-testid="monthly-sms-count"]')
-
-    # Email column shows requested count (100)
-    assert normalize_spaces(email_count.select_one(".big-number-number").text) == "100"
-    assert normalize_spaces(email_count.select_one(".big-number-label").text) == "emails"
-
-    # SMS column shows requested count (100), not billable units
-    assert normalize_spaces(sms_count.select_one(".big-number-number").text) == "100"
-    assert normalize_spaces(sms_count.select_one(".big-number-label").text) == "text messages"
 
 
 @freeze_time("2016-01-01 11:09:00.061258")
@@ -562,11 +572,281 @@ def test_should_show_upcoming_jobs_on_dashboard(
     assert len(table_rows) == 2
 
     assert "send_me_later.csv" in table_rows[0].find_all("th")[0].text
-    assert "Starting 2016-01-01 11:09:00.061258" in table_rows[0].find_all("th")[0].text
+    assert "Scheduled for 2016-01-01 11:09:00.061258" in table_rows[0].find_all("th")[0].text
     assert table_rows[0].find_all("td")[0].text.strip() == "Scheduled to send to 30 recipients"
     assert "even_later.csv" in table_rows[1].find_all("th")[0].text
-    assert "Starting 2016-01-01 23:09:00.061258" in table_rows[1].find_all("th")[0].text
+    assert "Scheduled for 2016-01-01 23:09:00.061258" in table_rows[1].find_all("th")[0].text
     assert table_rows[1].find_all("td")[0].text.strip() == "Scheduled to send to 30 recipients"
+
+
+@freeze_time("2016-01-01 11:09:00.061258")
+def test_should_show_scheduled_jobs_and_notifications_together_on_dashboard(
+    mocker,
+    api_user_active,
+    client_request,
+    mock_get_service_templates,
+    mock_get_template_statistics,
+    mock_get_service_statistics,
+    mock_get_jobs,
+    mock_get_usage,
+    mock_get_inbound_sms_summary,
+    mock_get_scheduled_notifications,
+):
+    mocker.patch(
+        "app.job_api_client.get_scheduled_jobs",
+        return_value=[
+            {
+                **job_json(
+                    SERVICE_ONE_ID,
+                    api_user_active,
+                    job_id=job_id,
+                    template_id=TEMPLATE_ONE_ID,
+                    original_file_name=file_name,
+                    notification_count=30,
+                    job_status="scheduled",
+                    scheduled_for=scheduled_for,
+                ),
+                "template_type": "sms",
+            }
+            for job_id, file_name, scheduled_for in (
+                ("33333333-3333-3333-3333-333333333333", "send_me_later.csv", "2016-01-01 11:09:00.061258"),
+                ("44444444-4444-4444-4444-444444444444", "even_later.csv", "2016-01-01 23:09:00.061258"),
+            )
+        ],
+    )
+    mock_get_scheduled_notifications.return_value = {
+        "notifications": [
+            {
+                "id": "11111111-1111-1111-1111-111111111111",
+                "to": "test@example.com",
+                "notification_type": "email",
+                "scheduled_for": "2016-01-01T15:00:00.000000+00:00",
+                "template": {"name": "Email template"},
+            },
+            {
+                "id": "22222222-2222-2222-2222-222222222222",
+                "to": "6502532222",
+                "notification_type": "sms",
+                "scheduled_for": "2016-01-02T15:00:00.000000+00:00",
+                "template": {"name": "SMS template"},
+            },
+        ],
+        "total": 12,
+        "page_size": 10,
+    }
+
+    page = client_request.get("main.service_dashboard", service_id=SERVICE_ONE_ID)
+
+    mock_get_scheduled_notifications.assert_called_once_with(SERVICE_ONE_ID, page_size=10)
+    headings = [normalize_spaces(h2.text) for h2 in page.select("h2")]
+    assert headings.count("Scheduled sends") == 1
+
+    # Bulk sends (jobs) and individual messages are in the same table, soonest first
+    rows = page.select_one("table:-soup-contains('Scheduled sends')").select("tbody tr")
+    assert normalize_spaces(page.select_one("table:-soup-contains('Scheduled sends') thead").text) == (
+        "List name or recipient Details"
+    )
+    # Bulk sends and individual messages are displayed the same way
+    assert [normalize_spaces(row.select_one("th").text) for row in rows] == [
+        "send_me_later.csv Scheduled for 2016-01-01 11:09:00.061258",
+        "test@example.com Scheduled for 2016-01-01T15:00:00.000000+00:00",
+        "even_later.csv Scheduled for 2016-01-01 23:09:00.061258",
+        "6502532222 Scheduled for 2016-01-02T15:00:00.000000+00:00",
+    ]
+    assert [normalize_spaces(row.select_one("td").text) for row in rows] == [
+        "Text message to 30 recipients Template: sms_template_one",
+        "Email to 1 recipient Template: Email template",
+        "Text message to 30 recipients Template: sms_template_one",
+        "Text message to 1 recipient Template: SMS template",
+    ]
+    assert rows[0].select_one("th a")["href"] == url_for(
+        "main.view_job", service_id=SERVICE_ONE_ID, job_id="33333333-3333-3333-3333-333333333333"
+    )
+    assert rows[1].select_one("th a")["href"] == url_for(
+        "main.view_notification", service_id=SERVICE_ONE_ID, notification_id="11111111-1111-1111-1111-111111111111"
+    )
+    # 2 jobs + 12 individual messages, of which only the 2 returned are shown
+    assert "Showing the next 4 of 14 scheduled sends" in normalize_spaces(page.text)
+    assert (
+        normalize_spaces(page.select_one(f"a[href='{url_for('main.view_scheduled_sends', service_id=SERVICE_ONE_ID)}']").text)
+        == "See all scheduled sends"
+    )
+
+
+def _scheduled_job(api_user_active, job_id, file_name, scheduled_for):
+    return {
+        **job_json(
+            SERVICE_ONE_ID,
+            api_user_active,
+            job_id=job_id,
+            template_id=TEMPLATE_ONE_ID,
+            original_file_name=file_name,
+            notification_count=30,
+            job_status="scheduled",
+            scheduled_for=scheduled_for,
+        ),
+        "template_type": "sms",
+    }
+
+
+def _scheduled_notification(notification_id, to, scheduled_for):
+    return {
+        "id": notification_id,
+        "to": to,
+        "notification_type": "email",
+        "scheduled_for": scheduled_for,
+        "template": {"name": "Email template"},
+    }
+
+
+@pytest.fixture
+def mock_scheduled_sends(mocker, api_user_active, mock_get_scheduled_notifications):
+    mocker.patch(
+        "app.job_api_client.get_scheduled_jobs",
+        return_value=[
+            _scheduled_job(api_user_active, "33333333-3333-3333-3333-333333333333", "send_me_later.csv", "2016-01-01 11:09:00"),
+            _scheduled_job(api_user_active, "44444444-4444-4444-4444-444444444444", "even_later.csv", "2016-01-01 23:09:00"),
+        ],
+    )
+    mock_get_scheduled_notifications.return_value = {
+        "notifications": [
+            _scheduled_notification(
+                "11111111-1111-1111-1111-111111111111", "one@example.com", "2016-01-01T15:00:00.000000+00:00"
+            ),
+            _scheduled_notification(
+                "22222222-2222-2222-2222-222222222222", "two@example.com", "2016-01-02T15:00:00.000000+00:00"
+            ),
+        ],
+        "total": 2,
+        "page_size": 50,
+    }
+    return mock_get_scheduled_notifications
+
+
+def test_dashboard_only_shows_the_next_few_scheduled_sends_of_either_type(
+    mocker,
+    client_request,
+    mock_get_service_templates,
+    mock_get_template_statistics,
+    mock_get_service_statistics,
+    mock_get_jobs,
+    mock_get_usage,
+    mock_get_inbound_sms_summary,
+    mock_scheduled_sends,
+):
+    mocker.patch("app.main.views.dashboard.SCHEDULED_SENDS_DASHBOARD_LIMIT", 3)
+
+    page = client_request.get("main.service_dashboard", service_id=SERVICE_ONE_ID)
+
+    mock_scheduled_sends.assert_called_once_with(SERVICE_ONE_ID, page_size=3)
+    rows = page.select_one("table:-soup-contains('Scheduled sends')").select("tbody tr")
+    assert [normalize_spaces(row.select_one("th a").text) for row in rows] == [
+        "send_me_later.csv",
+        "one@example.com",
+        "even_later.csv",
+    ]
+    assert "Showing the next 3 of 4 scheduled sends" in normalize_spaces(page.text)
+    assert page.select_one(f"a[href='{url_for('main.view_scheduled_sends', service_id=SERVICE_ONE_ID)}']")
+
+
+def test_scheduled_sends_page_shows_jobs_and_notifications_together(
+    client_request,
+    mock_get_service_templates,
+    mock_scheduled_sends,
+):
+    page = client_request.get("main.view_scheduled_sends", service_id=SERVICE_ONE_ID)
+
+    mock_scheduled_sends.assert_called_once_with(SERVICE_ONE_ID, page_size=50)
+    assert normalize_spaces(page.select_one("h1").text) == "Scheduled sends"
+    assert [normalize_spaces(row.select_one("th a").text) for row in page.select("tbody tr")] == [
+        "send_me_later.csv",
+        "one@example.com",
+        "even_later.csv",
+        "two@example.com",
+    ]
+    assert "See all scheduled sends" not in page.text
+    assert not page.select("a[rel=previous], a[rel=next]")
+
+
+@pytest.mark.parametrize(
+    "page_number, expected_rows, expected_page_size, has_prev, has_next",
+    [
+        (1, ["send_me_later.csv", "one@example.com", "even_later.csv"], 3, False, True),
+        (2, ["two@example.com"], 6, True, False),
+    ],
+)
+def test_scheduled_sends_page_is_paginated(
+    mocker,
+    client_request,
+    mock_get_service_templates,
+    mock_scheduled_sends,
+    page_number,
+    expected_rows,
+    expected_page_size,
+    has_prev,
+    has_next,
+):
+    mocker.patch("app.main.views.dashboard.SCHEDULED_SENDS_PAGE_SIZE", 3)
+
+    page = client_request.get("main.view_scheduled_sends", service_id=SERVICE_ONE_ID, page=page_number)
+
+    mock_scheduled_sends.assert_called_once_with(SERVICE_ONE_ID, page_size=expected_page_size)
+    assert [normalize_spaces(row.select_one("th a").text) for row in page.select("tbody tr")] == expected_rows
+    assert bool(page.select_one("a[rel=previous]")) == has_prev
+    assert bool(page.select_one("a[rel=next]")) == has_next
+
+
+@pytest.mark.parametrize("page_number", ["0", "foo"])
+def test_scheduled_sends_page_404s_for_invalid_page(client_request, page_number):
+    client_request.get("main.view_scheduled_sends", service_id=SERVICE_ONE_ID, page=page_number, _expected_status=404)
+
+
+def test_should_show_scheduled_notifications_on_dashboard_when_there_are_no_jobs(
+    client_request,
+    mock_get_service_templates,
+    mock_get_template_statistics,
+    mock_get_service_statistics,
+    mock_has_no_jobs,
+    mock_get_usage,
+    mock_get_inbound_sms_summary,
+    mock_get_scheduled_notifications,
+):
+    mock_get_scheduled_notifications.return_value = {
+        "notifications": [
+            {
+                "id": "11111111-1111-1111-1111-111111111111",
+                "to": "test@example.com",
+                "notification_type": "email",
+                "scheduled_for": "2016-01-01T15:00:00.000000+00:00",
+                "template": {"name": "Email template"},
+            },
+        ],
+        "total": 1,
+        "page_size": 10,
+    }
+
+    page = client_request.get("main.service_dashboard", service_id=SERVICE_ONE_ID)
+
+    rows = page.select_one("table:-soup-contains('Scheduled sends')").select("tbody tr")
+    assert len(rows) == 1
+    assert "test@example.com" in rows[0].text
+    assert "Showing the next" not in normalize_spaces(page.text)
+    # The link is always shown, for consistency with the rest of the dashboard
+    assert page.select_one(f"a[href='{url_for('main.view_scheduled_sends', service_id=SERVICE_ONE_ID)}']")
+
+
+def test_should_not_show_scheduled_sends_section_when_there_are_none(
+    client_request,
+    mock_get_service_templates,
+    mock_get_template_statistics,
+    mock_get_service_statistics,
+    mock_has_no_jobs,
+    mock_get_usage,
+    mock_get_inbound_sms_summary,
+):
+    page = client_request.get("main.service_dashboard", service_id=SERVICE_ONE_ID)
+
+    assert "Scheduled sends" not in [normalize_spaces(h2.text) for h2 in page.select("h2")]
 
 
 def test_daily_usage_section_shown(
@@ -1204,7 +1484,6 @@ def test_aggregate_notifications_stats():
 
 
 def test_aggregate_template_stats_with_billable_units():
-    # TODO FF_USE_BILLABLE_UNITS removal - Remove this test when feature flag is removed
     # When the API returns both count and billable_units, we use count for display
     stub_template_stats_with_billable_units = [
         {
@@ -1257,7 +1536,6 @@ def test_aggregate_template_stats_with_billable_units():
 
 
 def test_aggregate_notifications_stats_with_billable_units():
-    # TODO FF_USE_BILLABLE_UNITS removal - Remove this test when feature flag is removed
     # When the API returns both count and billable_units:
     # - use_billable_units=False uses count for display (messages sent)
     # - use_billable_units=True uses billable_units for limit tracking
@@ -1795,19 +2073,21 @@ class TestAnnualLimits:
 
         mock_render_template = mocker.patch("app.main.views.dashboard.render_template")
 
+        # The annual SMS total for the current year comes from the billable units source, so it is
+        # patched out here and only the remaining aggregated fields are checked.
+        mocker.patch("app.main.views.dashboard._get_daily_stats", return_value=({}, 0, []))
+        mocker.patch("app.main.views.dashboard.get_annual_data", return_value={"sms": 0, "email": 0})
+
         url = url_for("main.monthly", service_id=SERVICE_ONE_ID)
-        # Disable FF so the billing units override doesn't affect this aggregation test
-        with set_config(app_, "FF_USE_BILLABLE_UNITS", False):
-            logged_in_client.get(url)
+        logged_in_client.get(url)
 
         mock_render_template.assert_called_with(
             ANY,
             months=ANY,
             years=ANY,
-            annual_data=expected_data,
+            annual_data={**expected_data, "sms": 0},
             selected_year=ANY,
             current_financial_year=ANY,
-            use_billable_units=ANY,
         )
 
     @freeze_time("2024-11-25 12:12:12")
@@ -1876,19 +2156,21 @@ class TestAnnualLimits:
 
         mock_render_template = mocker.patch("app.main.views.dashboard.render_template")
 
+        # The annual SMS total for the current year comes from the billable units source, so it is
+        # patched out here and only the remaining aggregated fields are checked.
+        mocker.patch("app.main.views.dashboard._get_daily_stats", return_value=({}, 0, []))
+        mocker.patch("app.main.views.dashboard.get_annual_data", return_value={"sms": 0, "email": 0})
+
         url = url_for("main.monthly", service_id=SERVICE_ONE_ID)
-        # Disable FF so the billing units override doesn't affect this aggregation test
-        with set_config(app_, "FF_USE_BILLABLE_UNITS", False):
-            logged_in_client.get(url)
+        logged_in_client.get(url)
 
         mock_render_template.assert_called_with(
             ANY,
             months=ANY,
             years=ANY,
-            annual_data=expected_data,
+            annual_data={**expected_data, "sms": 0},
             selected_year=ANY,
             current_financial_year=ANY,
-            use_billable_units=ANY,
         )
 
 
@@ -1912,7 +2194,7 @@ class TestGetAnnualData:
             (True, False),  # Redis enabled but not seeded today
         ],
     )
-    def test_get_annual_data_when_redis_not_available_REMOVE_FF(
+    def test_get_annual_data_when_redis_not_available(
         self, mocker, mock_service_id, mock_dashboard_totals_daily, redis_enabled, was_seeded_today, app_
     ):
         """Test getting annual data when Redis is not enabled or not seeded today"""
@@ -1940,21 +2222,20 @@ class TestGetAnnualData:
         mock_aggregate = mocker.patch("app.main.views.dashboard.aggregate_by_type_daily", return_value={"sms": 40, "email": 60})
         mocker.patch("app.main.views.dashboard.get_current_financial_year", return_value=2023)
 
-        with set_config(app_, "FF_USE_BILLABLE_UNITS", False):
-            # Call function
-            result = get_annual_data(mock_service_id, mock_dashboard_totals_daily)
+        # Call function
+        result = get_annual_data(mock_service_id, mock_dashboard_totals_daily)
 
-            # get_annual_limit_stats is tried first
-            mock_service_api_client.get_annual_limit_stats.assert_called_once_with(mock_service_id)
+        # get_annual_limit_stats is tried first
+        mock_service_api_client.get_annual_limit_stats.assert_called_once_with(mock_service_id)
 
-            # Falls back to monthly stats when get_annual_limit_stats returns None
-            mock_service_api_client.get_monthly_notification_stats.assert_called_once_with(mock_service_id, 2023)
+        # Falls back to monthly stats when get_annual_limit_stats returns None
+        mock_service_api_client.get_monthly_notification_stats.assert_called_once_with(mock_service_id, 2023)
 
-            # Check aggregate function was called
-            mock_aggregate.assert_called_once_with(mock_annual_data, mock_dashboard_totals_daily)
+        # Check aggregate function was called
+        mock_aggregate.assert_called_once_with(mock_annual_data, mock_dashboard_totals_daily)
 
-            # Verify result
-            assert result == {"sms": 40, "email": 60}
+        # Verify result
+        assert result == {"sms": 40, "email": 60}
 
     def test_get_annual_data_from_redis(self, mocker, mock_service_id, mock_dashboard_totals_daily, app_):
         """Test getting annual data from Redis when enabled and seeded"""
@@ -1963,7 +2244,7 @@ class TestGetAnnualData:
             mocker.patch.dict("app.main.views.dashboard.current_app.config", {"REDIS_ENABLED": True})
             mock_annual_limit_client = mocker.patch("app.main.views.dashboard.annual_limit_client")
             mock_annual_limit_client.was_seeded_today.return_value = True
-            # Mock returns both standard and billable units keys when FF_USE_BILLABLE_UNITS is enabled
+            # Mock returns both standard and billable units keys
             mock_annual_limit_client.get_all_notification_counts.return_value = {
                 "total_sms_fiscal_year_to_yesterday": 100,
                 "total_sms_billable_units_fiscal_year_to_yesterday": 100,  # Include billable units
@@ -2057,7 +2338,7 @@ def test_new_badge_on_dashboard_when_some_templates(
 
 
 class TestGetAnnualDataWithBillableUnits:
-    """Tests for get_annual_data with FF_USE_BILLABLE_UNITS feature flag"""
+    """Tests for get_annual_data using billable units for SMS"""
 
     @pytest.fixture
     def mock_service_id(self):
@@ -2071,147 +2352,114 @@ class TestGetAnnualDataWithBillableUnits:
             "email": {"requested": 20, "failed": 1, "failed_percentage": "5.0%", "show_warning": True},
         }
 
-    def test_get_annual_data_uses_billable_units_when_ff_enabled(
-        self, mocker, mock_service_id, mock_dashboard_totals_daily, app_
-    ):
-        """Test that billable units are used instead of standard SMS counts when FF is enabled"""
+    def test_get_annual_data_uses_billable_units(self, mocker, mock_service_id, mock_dashboard_totals_daily, app_):
+        """Test that billable units are used instead of standard SMS counts"""
         with app_.app_context():
-            # Configure mocks with feature flag enabled
+            # Configure mocks
             with set_config(app_, "REDIS_ENABLED", True):
-                with set_config(app_, "FF_USE_BILLABLE_UNITS", True):
-                    mock_annual_limit_client = mocker.patch("app.main.views.dashboard.annual_limit_client")
-                    mock_annual_limit_client.was_seeded_today.return_value = True
-                    mock_annual_limit_client.get_all_notification_counts.return_value = {
-                        "total_sms_fiscal_year_to_yesterday": 100,  # Standard count
-                        "total_sms_billable_units_fiscal_year_to_yesterday": 300,  # Billable units (3x for multi-part messages)
-                        "total_email_fiscal_year_to_yesterday": 200,
-                    }
+                mock_annual_limit_client = mocker.patch("app.main.views.dashboard.annual_limit_client")
+                mock_annual_limit_client.was_seeded_today.return_value = True
+                mock_annual_limit_client.get_all_notification_counts.return_value = {
+                    "total_sms_fiscal_year_to_yesterday": 100,  # Standard count
+                    "total_sms_billable_units_fiscal_year_to_yesterday": 300,  # Billable units (3x for multi-part messages)
+                    "total_email_fiscal_year_to_yesterday": 200,
+                }
 
-                    # Call function
-                    result = get_annual_data(mock_service_id, mock_dashboard_totals_daily)
+                # Call function
+                result = get_annual_data(mock_service_id, mock_dashboard_totals_daily)
 
-                    # Verify result uses billable units (300) instead of standard count (100)
-                    assert result == {
-                        "sms": 310,  # 10 (daily) + 300 (billable units from Redis)
-                        "email": 220,  # 20 (daily) + 200 (from Redis)
-                    }
-
-    def test_get_annual_data_uses_standard_count_when_ff_disabled(
-        self, mocker, mock_service_id, mock_dashboard_totals_daily, app_
-    ):
-        """Test that standard SMS counts are used when FF is disabled"""
-        with app_.app_context():
-            # Configure mocks with feature flag disabled
-            with set_config(app_, "REDIS_ENABLED", True):
-                with set_config(app_, "FF_USE_BILLABLE_UNITS", False):
-                    mock_annual_limit_client = mocker.patch("app.main.views.dashboard.annual_limit_client")
-                    mock_annual_limit_client.was_seeded_today.return_value = True
-                    mock_annual_limit_client.get_all_notification_counts.return_value = {
-                        "total_sms_fiscal_year_to_yesterday": 100,  # Standard count
-                        "total_sms_billable_units_fiscal_year_to_yesterday": 300,  # Billable units
-                        "total_email_fiscal_year_to_yesterday": 200,
-                    }
-
-                    # Call function
-                    result = get_annual_data(mock_service_id, mock_dashboard_totals_daily)
-
-                    # Verify result uses standard count (100) not billable units (300)
-                    assert result == {
-                        "sms": 110,  # 10 (daily) + 100 (standard count from Redis)
-                        "email": 220,  # 20 (daily) + 200 (from Redis)
-                    }
+                # Verify result uses billable units (300) instead of standard count (100)
+                assert result == {
+                    "sms": 310,  # 10 (daily) + 300 (billable units from Redis)
+                    "email": 220,  # 20 (daily) + 200 (from Redis)
+                }
 
     def test_get_annual_data_calls_annual_limit_stats_when_not_seeded(
         self, mocker, mock_service_id, mock_dashboard_totals_daily, app_
     ):
-        """Test that get_annual_limit_stats is called (and its data used) when Redis is not seeded, regardless of FF"""
+        """Test that get_annual_limit_stats is called (and its data used) when Redis is not seeded"""
         with app_.app_context():
             # Configure mocks
             with set_config(app_, "REDIS_ENABLED", True):
-                with set_config(app_, "FF_USE_BILLABLE_UNITS", True):
-                    mock_annual_limit_client = mocker.patch("app.main.views.dashboard.annual_limit_client")
-                    mock_annual_limit_client.was_seeded_today.return_value = False
+                mock_annual_limit_client = mocker.patch("app.main.views.dashboard.annual_limit_client")
+                mock_annual_limit_client.was_seeded_today.return_value = False
 
-                    mock_service_api_client = mocker.patch("app.main.views.dashboard.service_api_client")
-                    # After seeding is triggered, subsequent call should return data
-                    mock_annual_limit_client.get_all_notification_counts.return_value = {
-                        "total_sms_fiscal_year_to_yesterday": 50,
-                        "total_sms_billable_units_fiscal_year_to_yesterday": 150,
-                        "total_email_fiscal_year_to_yesterday": 75,
-                    }
+                mock_service_api_client = mocker.patch("app.main.views.dashboard.service_api_client")
+                # After seeding is triggered, subsequent call should return data
+                mock_annual_limit_client.get_all_notification_counts.return_value = {
+                    "total_sms_fiscal_year_to_yesterday": 50,
+                    "total_sms_billable_units_fiscal_year_to_yesterday": 150,
+                    "total_email_fiscal_year_to_yesterday": 75,
+                }
 
-                    # Call function
-                    get_annual_data(mock_service_id, mock_dashboard_totals_daily)
+                # Call function
+                get_annual_data(mock_service_id, mock_dashboard_totals_daily)
 
-                    # Verify seeding was triggered
-                    mock_service_api_client.get_annual_limit_stats.assert_called_once_with(mock_service_id)
+                # Verify seeding was triggered
+                mock_service_api_client.get_annual_limit_stats.assert_called_once_with(mock_service_id)
 
     def test_get_annual_data_falls_back_to_monthly_when_annual_limit_stats_returns_none(
         self, mocker, mock_service_id, mock_dashboard_totals_daily, app_
     ):
-        """Test that monthly stats is used as a last resort when get_annual_limit_stats returns None (FF disabled)"""
+        """Test that monthly stats is used as a last resort when get_annual_limit_stats returns None"""
         with app_.app_context():
             # Configure mocks
             with set_config(app_, "REDIS_ENABLED", True):
-                with set_config(app_, "FF_USE_BILLABLE_UNITS", False):
-                    mock_annual_limit_client = mocker.patch("app.main.views.dashboard.annual_limit_client")
-                    mock_annual_limit_client.was_seeded_today.return_value = False
+                mock_annual_limit_client = mocker.patch("app.main.views.dashboard.annual_limit_client")
+                mock_annual_limit_client.was_seeded_today.return_value = False
 
-                    mock_annual_data = {
-                        "data": {
-                            "2023-04": {
-                                "sms": {"requested": 30},
-                                "email": {"requested": 40},
-                            }
+                mock_annual_data = {
+                    "data": {
+                        "2023-04": {
+                            "sms": {"requested": 30},
+                            "email": {"requested": 40},
                         }
                     }
-                    mock_service_api_client = mocker.patch("app.main.views.dashboard.service_api_client")
-                    # get_annual_limit_stats is now always tried first (regardless of FF);
-                    # returning None forces fallback to monthly stats
-                    mock_service_api_client.get_annual_limit_stats.return_value = None
-                    mock_service_api_client.get_monthly_notification_stats.return_value = mock_annual_data
-                    mocker.patch("app.main.views.dashboard.aggregate_by_type_daily", return_value={"sms": 40, "email": 60})
-                    mocker.patch("app.main.views.dashboard.get_current_financial_year", return_value=2023)
+                }
+                mock_service_api_client = mocker.patch("app.main.views.dashboard.service_api_client")
+                # get_annual_limit_stats is always tried first;
+                # returning None forces fallback to monthly stats
+                mock_service_api_client.get_annual_limit_stats.return_value = None
+                mock_service_api_client.get_monthly_notification_stats.return_value = mock_annual_data
+                mocker.patch("app.main.views.dashboard.aggregate_by_type_daily", return_value={"sms": 40, "email": 60})
+                mocker.patch("app.main.views.dashboard.get_current_financial_year", return_value=2023)
 
-                    # Call function
-                    get_annual_data(mock_service_id, mock_dashboard_totals_daily)
+                # Call function
+                get_annual_data(mock_service_id, mock_dashboard_totals_daily)
 
-                    # get_annual_limit_stats is always tried first (unified path for FF=True and FF=False)
-                    mock_service_api_client.get_annual_limit_stats.assert_called_once_with(mock_service_id)
-                    # Falls back to monthly stats when get_annual_limit_stats returns None
-                    mock_service_api_client.get_monthly_notification_stats.assert_called_once_with(mock_service_id, 2023)
+                # get_annual_limit_stats is always tried first
+                mock_service_api_client.get_annual_limit_stats.assert_called_once_with(mock_service_id)
+                # Falls back to monthly stats when get_annual_limit_stats returns None
+                mock_service_api_client.get_monthly_notification_stats.assert_called_once_with(mock_service_id, 2023)
 
-    def test_get_annual_data_api_fallback_when_seeding_fails_with_ff_enabled(
-        self, mocker, mock_service_id, mock_dashboard_totals_daily, app_
-    ):
-        """Test that system falls back to API when seeding fails with FF enabled"""
+    def test_get_annual_data_api_fallback_when_seeding_fails(self, mocker, mock_service_id, mock_dashboard_totals_daily, app_):
+        """Test that system falls back to API when seeding fails"""
         with app_.app_context():
             # Configure mocks - seeding fails, forcing API fallback
             with set_config(app_, "REDIS_ENABLED", True):
-                with set_config(app_, "FF_USE_BILLABLE_UNITS", True):
-                    mock_annual_limit_client = mocker.patch("app.main.views.dashboard.annual_limit_client")
-                    mock_annual_limit_client.was_seeded_today.return_value = False
+                mock_annual_limit_client = mocker.patch("app.main.views.dashboard.annual_limit_client")
+                mock_annual_limit_client.was_seeded_today.return_value = False
 
-                    mock_service_api_client = mocker.patch("app.main.views.dashboard.service_api_client")
-                    # Simulate seeding failure
-                    mock_service_api_client.get_annual_limit_stats.side_effect = Exception("Seeding failed")
+                mock_service_api_client = mocker.patch("app.main.views.dashboard.service_api_client")
+                # Simulate seeding failure
+                mock_service_api_client.get_annual_limit_stats.side_effect = Exception("Seeding failed")
 
-                    mock_annual_data = {
-                        "data": {
-                            "2023-04": {
-                                "sms": {"requested": 30},
-                                "email": {"requested": 40},
-                            }
+                mock_annual_data = {
+                    "data": {
+                        "2023-04": {
+                            "sms": {"requested": 30},
+                            "email": {"requested": 40},
                         }
                     }
-                    mock_service_api_client.get_monthly_notification_stats.return_value = mock_annual_data
-                    mocker.patch("app.main.views.dashboard.aggregate_by_type_daily", return_value={"sms": 40, "email": 60})
-                    mocker.patch("app.main.views.dashboard.get_current_financial_year", return_value=2023)
+                }
+                mock_service_api_client.get_monthly_notification_stats.return_value = mock_annual_data
+                mocker.patch("app.main.views.dashboard.aggregate_by_type_daily", return_value={"sms": 40, "email": 60})
+                mocker.patch("app.main.views.dashboard.get_current_financial_year", return_value=2023)
 
-                    # Call function
-                    result = get_annual_data(mock_service_id, mock_dashboard_totals_daily)
+                # Call function
+                result = get_annual_data(mock_service_id, mock_dashboard_totals_daily)
 
-                    # Verify it fell back to API
-                    mock_service_api_client.get_monthly_notification_stats.assert_called_once_with(mock_service_id, 2023)
+                # Verify it fell back to API
+                mock_service_api_client.get_monthly_notification_stats.assert_called_once_with(mock_service_id, 2023)
             # Result should still be returned from API fallback
             assert result == {"sms": 40, "email": 60}

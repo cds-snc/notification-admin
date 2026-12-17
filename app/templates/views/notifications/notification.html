@@ -4,8 +4,13 @@
 {% from "components/message-count-label.html" import message_count_label %}
 {% from "components/page-header.html" import page_header %}
 {% from "components/page-footer.html" import page_footer %}
+{% from "components/form.html" import form_wrapper %}
 
-{% if template.template_type == 'email' %}
+{% if scheduled_for and template.template_type == 'email' %}
+  {% set page_title = _('Scheduled email') %}
+{% elif scheduled_for and template.template_type == 'sms' %}
+  {% set page_title = _('Scheduled text message') %}
+{% elif template.template_type == 'email' %}
   {% set page_title = _('Email sent') %}
 {% elif template.template_type == 'sms' %}
   {% set page_title = _('Text message sent') %}
@@ -24,7 +29,7 @@
       back_link=back_link
     ) }}
 
-    <div class="{% if just_sent %}banner-default-with-tick{% endif %}">
+    <div class="mt-6 {% if just_sent %}banner-default-with-tick{% endif %}">
       <p class="{% if just_sent %}mb-0{% endif %}">
         {% if is_precompiled_letter %}
           Provided as PDF
@@ -34,9 +39,20 @@
           {% else %}
             <a href="{{ url_for('.view_template', service_id=current_service.id, template_id=template.id) }}">‘{{ template.name }}’</a>
           {% endif %}
-          {{ _('was sent') }}
+          {% if scheduled_in_future %}
+            {{ _('is scheduled for') }} <time class="local-datetime-short">{{ scheduled_for }}</time>
+          {% else %}
+            {{ _('was scheduled') if scheduled_for else _('was sent') }}
+          {% endif %}
         {% endif %}
-        {% if job and job.original_file_name != 'Report' %}
+        {% if scheduled_for and just_sent %}
+          {# The user has just scheduled this themselves, so don't tell them who scheduled it #}
+        {% elif scheduled_for and created_by %}
+          {{ _('by') }} {{ created_by.name }}
+        {% elif scheduled_for and key_name %}
+          {{ _('by API key') }} ‘{{ key_name }}’
+        {% elif scheduled_in_future %}
+        {% elif job and job.original_file_name != 'Report' %}
           {% set destination =
             {'letter': _('an address'), 'email': _('an email address'), 'sms': _('a phone number')} %}
           {{ _('to') }} {{ destination[template.template_type] }} {{ _('from') }}
@@ -44,9 +60,21 @@
         {% elif created_by %}
           {{ _('by') }} {{ created_by.name }}
         {% endif %}
-        {{ _('on') }} <time class="local-datetime-short">{{ created_at }}</time>
+        {% if not scheduled_in_future %}
+          {{ _('on') }} <time class="local-datetime-short">{{ created_at }}</time>
+        {% endif %}
       </p>
     </div>
+
+    {% if scheduled_for and current_user.has_permissions('send_messages') %}
+      {% call form_wrapper(action=url_for('main.cancel_scheduled_notification', service_id=current_service.id, notification_id=notification_id)) %}
+        {{ page_footer(
+          button_text=_('Cancel scheduled email') if template.template_type == 'email' else _('Cancel scheduled text message'),
+          destructive=True,
+          testid='cancel-scheduled-notification'
+        ) }}
+      {% endcall %}
+    {% endif %}
 
     {% if template.template_type == 'letter' %}
       {% if notification_status in ('permanent-failure', 'cancelled') %}
@@ -106,13 +134,13 @@
       </div>
     {% elif template.template_type == 'sms' %}
       {{ ajax_block(partials, updates_url, 'status', finished=finished) }}
-      {% if config['FF_USE_BILLABLE_UNITS'] and billable_units %}
+      {% if billable_units %}
         <p class="text-small text-gray-700 flex items-center gap-2 border-b border-b-gray-700 pb-2 max-w-[464px]">
           <i aria-hidden="true" class="fa-solid fa-comment-dots"></i>
           {% if billable_units == 1 %}
-            {{ _("Total: 1 text message part.") }}
+            {{ _("Counted as 1 text message part.") }}
           {% else %}
-            {{ _("Total: {} text message parts.").format(billable_units) }}
+            {{ _("Counted as {} text message parts.").format(billable_units) }}
           {% endif %}
         </p>
 
