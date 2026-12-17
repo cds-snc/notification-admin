@@ -16,7 +16,7 @@
   }
 
   .message-name a:focus {
-    @apply outline-yellow border-0;
+    @apply focus-ring border-0;
   }
   .message-name a .message-name-separator {
     margin-right: -2px;

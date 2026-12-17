@@ -68,10 +68,10 @@
 
   /* Focus state */
   .multiple-choice [type="radio"]:focus + label:before {
-    @apply shadow-outline4;
+    @apply focus-ring;
   }
   .multiple-choice [type="checkbox"]:focus + label:before {
-    @apply shadow-outline;
+    @apply focus-ring;
   }
 
   /* Selected state */
@@ -146,7 +146,7 @@
   }
   .multiple-choice:has(img):focus-within {
     box-shadow: 0 2px 0 0 black;
-    @apply bg-yellow border-yellow;
+    @apply focus-bg;
   }
   .multiple-choice:has(img):has(input:checked) {
     box-shadow: none;

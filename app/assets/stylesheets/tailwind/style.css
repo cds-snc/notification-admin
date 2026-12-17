@@ -208,12 +208,12 @@
   margin-inline: auto !important;
 }
 
-@utility focus-ring {
-  @apply border-blue-500 outline-white outline-solid outline-2 ring-blue-500 ring-5;
-}
-
 @utility focus-bg {
   @apply outline-none bg-blue-500 text-white no-underline;
+}
+
+@utility focus-ring {
+  @apply border-blue-500 outline-white outline-solid outline-2 ring-blue-500 ring-5;
 }
 
 @source "../../templates/**/*.html";
@@ -334,18 +334,13 @@ section[id]:target {
 }
 
 .skiplink:focus {
-  @apply flex outline-none bg-yellow border-b-2 border-blue no-underline;
+  @apply flex focus-ring;
   z-index: 1;
 }
 
 .skiplink:not(:focus) {
   @apply absolute;
   left: -9999em;
-}
-
-.skiplink:focus,
-.skiplink:visited {
-  color: #0b0c0c;
 }
 
 #skiplink-container .skiplink {

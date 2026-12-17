@@ -20,7 +20,7 @@
   }
   details summary:focus,
   details summary:focus-visible {
-    @apply outline outline-yellow outline-4;
+    @apply focus-ring;
   }
 
   details summary::-webkit-details-marker {

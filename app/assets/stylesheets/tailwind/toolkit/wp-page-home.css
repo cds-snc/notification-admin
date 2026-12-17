@@ -171,7 +171,7 @@
     @apply text-title;
   }
   #platform .card:focus-within {
-    @apply bg-yellow text-black;
+    @apply focus-bg;
   }
   #platform .card a:not(:focus-visible) {
     @apply text-brand;

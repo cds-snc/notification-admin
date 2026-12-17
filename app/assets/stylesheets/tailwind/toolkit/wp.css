@@ -12,7 +12,7 @@
   /*! purgecss start ignore */
 
   a.wp-element-button.button-link:focus-visible {
-    @apply bg-yellow text-black border-black;
+    @apply focus-ring;
   }
 
   /* Columns */

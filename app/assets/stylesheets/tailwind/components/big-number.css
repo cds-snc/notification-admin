@@ -38,10 +38,9 @@
 
   /* Interactive states */
   .big-number-link:is(:focus-visible) {
-    box-shadow: 0 0 0 2px black;
     background: inherit;
     color: inherit;
-    @apply outline-yellow outline-4 outline-offset-2 relative z-10;
+    @apply focus-ring relative z-10;
   }
 
   .big-number-status-link:is(:link, :visited, :active, :hover) {
@@ -50,8 +49,7 @@
 
   .big-number-status-link:is(:focus-visible),
   div[class*="review-email-status-"]:is(:focus-visible) {
-    box-shadow: 0 0 0 2px black;
-    @apply outline-yellow outline-4 outline-offset-2 relative z-10;
+    @apply focus-ring relative z-10;
   }
 
   div[class*="review-email-status-"]:hover

@@ -4,7 +4,7 @@
       role="alert" 
       tabindex="-1"
       autofocus
-      class="border-4 border-red focus:outline-yellow mb-gutter p-gutter space-y-gutterHalf"
+      class="border-4 border-red focus:focus-ring mb-gutter p-gutter space-y-gutterHalf"
       id="validation-summary"
       data-testid="validation_summary"
       aria-labelledby="validation-summary-heading"
@@ -27,7 +27,7 @@
         {% for field in fields_to_display %}
           {% if form[field].type != 'HiddenField' %}
             <li>
-              <a class="link:text-red text-red visited:text-red" href="#{{ field }}">
+              <a class="text-red" href="#{{ field }}">
                 <span class="font-bold">{{ form[field].label.text}}</span>:
                 {{ form.errors[field][0] }}
               </a>

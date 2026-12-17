@@ -121,7 +121,7 @@
   }
   .js-cancel:focus,
   .js-cancel:active {
-    @apply bg-yellow outline-none text-blue;
+    @apply focus-bg;
   }
 
   /* New CSS only version of this. Whenever we can remove an instance of this javascript */

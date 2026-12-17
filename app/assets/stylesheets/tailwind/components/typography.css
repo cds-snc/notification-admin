@@ -21,12 +21,8 @@
   }
 
   a {
-    @apply underline border-b-2 border-transparent;
+    @apply text-blue-500 underline border-b-2 border-transparent;
     -webkit-tap-highlight-color: rgba(0, 0, 0, 0.3);
-  }
-
-  a:focus-visible {
-    @apply bg-yellow text-black border-b-2 border-blue no-underline outline outline-offset-0 outline-2 outline-yellow;
   }
 
   a[target="_blank"]::after {
@@ -45,7 +41,7 @@
   }
 
   [class*="delete-link"] a:focus {
-    @apply border-red-mellow text-blue;
+    @apply focus-bg;
   }
 
   .page-content h3,
@@ -130,4 +126,20 @@
   }
 
   /*! purgecss end ignore */
+}
+
+@layer utilities {
+  a:where(
+      :not(
+        .button,
+        .big-number-link,
+        .big-number-status-link,
+        .pill-selected-item,
+        .navigation-service-switch,
+        .show-more,
+        .skiplink
+      )
+    ):focus-visible {
+    @apply focus-bg;
+  }
 }

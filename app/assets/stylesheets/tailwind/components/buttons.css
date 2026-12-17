@@ -25,9 +25,7 @@
 
   .button:focus,
   a.button:focus {
-    outline: 3px solid theme("colors.yellow.DEFAULT");
-    outline-offset: 0;
-    @apply border-transparent shadow-outline;
+    @apply border-transparent bg-blue-500 text-white no-underline focus-ring;
   }
 
   .button-blue-lighter,
@@ -44,8 +42,7 @@
 
   .button-blue-lighter:focus,
   a.button-blue-lighter:focus {
-    box-shadow: 0px;
-    @apply bg-yellow outline-none border-transparent outline-none;
+    @apply border-transparent bg-blue-500 text-white no-underline focus-ring;
   }
 
   .button-red,
@@ -58,6 +55,10 @@
   .button-red:hover,
   a.button-red:hover {
     @apply bg-red-hover;
+  }
+  .button-red:focus,
+  a.button-red:focus {
+    @apply border-transparent bg-blue-500 text-white no-underline focus-ring;
   }
 
   .button-secondary,
@@ -76,8 +77,7 @@
 
   .button-secondary:focus,
   a.button-secondary:focus {
-    outline: 1px solid theme("colors.yellow.DEFAULT");
-    @apply border-transparent shadow-outline;
+    @apply border-transparent bg-blue-500 text-white no-underline focus-ring;
   }
 
   .button.disabled,
@@ -103,13 +103,17 @@
   }
   .button-link:focus,
   a.button-link:focus {
-    @apply bg-yellow text-blue outline-none border-white no-underline;
+    @apply focus-bg;
   }
 
   .bg-brand-100 .button,
   .bg-brand-100 a.button {
     box-shadow: 0 2px 0 theme("colors.brand.300");
     @apply bg-white text-black;
+  }
+  .bg-brand-100 .button:focus,
+  .bg-brand-100 a.button:focus {
+    @apply border-transparent bg-blue-500 text-white no-underline focus-ring;
   }
 
   /*! purgecss end ignore */
