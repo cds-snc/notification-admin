@@ -356,6 +356,8 @@ def test_template_branding_editor_shows_saved_selections(
     shown_footer = [p for p in page.select("[data-footer-preview]") if not p.has_attr("hidden")]
     assert [preview["data-header-preview"] for preview in shown_header] == [selected_header]
     assert [preview["data-footer-preview"] for preview in shown_footer] == ["none"]
+    assert not page.select("[data-header-preview] .cursor-pointer")
+    assert not page.select("[data-header-preview] .transition-all")
     service_header_link = page.select_one(f'a[href="/services/{SERVICE_ONE_ID}/header"]')
     assert service_header_link.get_text(strip=True) == "Change headers for service"
     assert page.select_one(".page-footer button").get_text(strip=True) == "Save"
