@@ -31,7 +31,7 @@
               {% if choice.value == "none" %}
                 <div class="border border-gray-300 p-4 min-h-[65px]"></div>
               {% else %}
-                {{ header_preview(choice) }}
+                {{ header_preview(choice, interactive=false) }}
               {% endif %}
             </div>
           {% endfor %}
