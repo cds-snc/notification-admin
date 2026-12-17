@@ -54,7 +54,7 @@
 
     We overwrite a few styles here for the purposes of preview.
   */
-.email-message-body {
+  .email-message-body {
     @apply w-full relative break-words box-border px-doubleGutter border-gray-grey2 border;
   }
 
