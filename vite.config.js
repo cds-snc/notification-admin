@@ -101,8 +101,10 @@ export default defineConfig({
   // Dev server settings for HMR mode (VITE_DEV_SERVER=True)
   server: {
     port: 5173,
-    host: "0.0.0.0",
-    cors: true,
+    host: "127.0.0.1",
+    cors: {
+      origin: ["http://localhost:6012", "http://127.0.0.1:6012"],
+    },
     hmr: {
       protocol: "ws",
       host: "localhost",
