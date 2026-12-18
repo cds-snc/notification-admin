@@ -18,7 +18,7 @@ from markupsafe import Markup
 from notifications_utils.international_billing_rates import INTERNATIONAL_BILLING_RATES
 from notifications_utils.template import HTMLEmailTemplate, LetterImageTemplate
 
-from app import cache, email_branding_client, get_current_locale, letter_branding_client
+from app import billing_api_client, cache, email_branding_client, get_current_locale, letter_branding_client
 from app.articles import (
     _get_alt_locale,
     get_lang_url,
@@ -115,6 +115,9 @@ def pricing():
             return Markup("<br />").join(Markup.escape(n) for n in names)
         return names
 
+    # Countries come from utils; their current multipliers come from the API.
+    multipliers = {rate["prefix"]: rate["multiplier"] for rate in billing_api_client.get_international_sms_rates()}
+
     entries = []
     for cc, country in INTERNATIONAL_BILLING_RATES.items():
         if not country.get("attributes", {}).get("can_send", False):
@@ -122,7 +125,7 @@ def pricing():
         display = _country_display_name(country)
         # strip HTML for sorting (e.g. remove <br />)
         sort_key = re.sub(r"<[^>]+>", "", str(display) or "").strip().lower()
-        entries.append((cc, display, country.get("billable_units"), sort_key))
+        entries.append((cc, display, multipliers.get(str(cc), country.get("billable_units")), sort_key))
 
     # sort by country display name
     international_sms_rates = [(cc, display, units) for cc, display, units, _ in sorted(entries, key=lambda x: x[3])]

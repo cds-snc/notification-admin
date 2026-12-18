@@ -39,3 +39,12 @@ def test_post_free_sms_fragment_limit_for_year_endpoint(mocker, api_user_active)
         url="/service/{}/billing/free-sms-fragment-limit".format(service_id),
         data=sms_limit_data,
     )
+
+
+def test_get_international_sms_rates_correct_endpoint(mocker, api_user_active):
+    mock_get = mocker.patch(
+        "app.notify_client.billing_api_client.BillingAPIClient.get", return_value={"data": [{"prefix": "44", "multiplier": 5}]}
+    )
+
+    assert BillingAPIClient().get_international_sms_rates() == [{"prefix": "44", "multiplier": 5}]
+    mock_get.assert_called_once_with("/international-sms-rates")
