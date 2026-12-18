@@ -39,6 +39,7 @@ greenlet = "3.5.4"
 gunicorn = "22.0.0"
 # Putting upgrade on hold due to v1.0.0 using sha512 instead of sha1 by default
 itsdangerous = "2.2.0"  # pyup: <1.0.0
+marshmallow = "3.22.0"
 notifications-python-client = "12.1.0"
 # Replace with a release tag after cds-snc/notification-utils#453 is merged.
 notifications-utils = { git = "https://github.com/cds-snc/notifier-utils.git", tag="54.4.0"}
@@ -51,7 +52,7 @@ pyexcel-xlsx = "0.6.1"
 python-dotenv = "1.2.2"
 pytz = "2022.7"
 PyYAML = "6.0.3"
-redis = "3.5.3" # pinned for now
+redis = "4.6.0"
 timeago = "1.0.16"
 translate-toolkit = "3.19.15"
 types-pyyaml = "^6.0.12.20250516"
@@ -78,7 +79,7 @@ pytest = "8.4.2"
 pytest-cov = "2.12.1"
 pytest-env = "0.8.2"
 pytest-mock = "3.15.1"
-pytest-xdist = "2.5.0"
+pytest-xdist = "3.9.0"
 requests-mock = "1.12.1"
 ruff = "^0.15.0"
 types-beautifulsoup4 = "^4.12.0.6"

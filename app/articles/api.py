@@ -32,7 +32,14 @@ def get_content(endpoint: str, params={}, auth_required=False, cacheable=True) -
         if response.status_code >= 400 or not parsed:
             """Getting back a 4xx or 5xx status code"""
             current_app.logger.info(
-                f"Error requesting content. URL: {url}, params: {params}, status: {response.status_code}, data: {parsed}"
+                "Error requesting content. URL: {request_url}, params: {request_params}, "
+                "status: {response_status}, data: {response_data}",
+                extra={
+                    "request_url": url,
+                    "request_params": params,
+                    "response_status": response.status_code,
+                    "response_data": parsed,
+                },
             )
             raise NotFound()
 
