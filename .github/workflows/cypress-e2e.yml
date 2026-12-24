@@ -112,6 +112,13 @@ jobs:
       working-directory: api
       run: poetry lock --check
 
+    # Avoids Poetry replacing setuptools while it is building source packages in parallel
+    - name: Preinstall locked setuptools
+      working-directory: api
+      run: |
+        version=$(python -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("poetry.lock", "rb"))["package"] if p["name"] == "setuptools"))')
+        poetry run pip install "setuptools==${version}"
+
     - name: Install API requirements
       working-directory: api
       run: poetry install --with test
