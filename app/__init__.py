@@ -957,6 +957,11 @@ def register_errorhandlers(application):  # noqa (C901 too complex)
             # PermanentRedirect exception
             return error
 
+        if error.code < 500 and error.code not in ERROR_TEMPLATE_STATUS_CODES:
+            # No template for this client error (e.g. 416 from an unsatisfiable Range header):
+            # keep its status code and headers rather than reporting it as a 500
+            return useful_headers_after_request(error.get_response())
+
         return _error_response(error.code)
 
     @application.errorhandler(500)
