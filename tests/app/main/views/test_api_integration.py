@@ -10,7 +10,7 @@ from flask import url_for
 from notifications_python_client.errors import HTTPError
 
 from tests import sample_uuid, validate_route_permission
-from tests.conftest import SERVICE_ONE_ID, create_notifications, normalize_spaces
+from tests.conftest import SERVICE_ONE_ID, create_notifications, normalize_spaces, set_config
 
 
 def test_should_show_api_page(
@@ -508,6 +508,12 @@ class TestSafelist:
 
 
 class TestApiCallbacks:
+    # TODO: remove this fixture when FF_CALLBACK_SSRF_PROTECTION is removed
+    @pytest.fixture(autouse=True)
+    def ssrf_protection_enabled(self, app_):
+        with set_config(app_, "FF_CALLBACK_SSRF_PROTECTION", True):
+            yield
+
     @pytest.mark.parametrize(
         "endpoint, api_method",
         [
