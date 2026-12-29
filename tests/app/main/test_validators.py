@@ -1,6 +1,8 @@
+from datetime import timedelta
 from unittest.mock import Mock
 
 import pytest
+import requests
 from app.main.forms import OptionalIntegerRange, RegisterUserForm, ServiceSmsSenderForm, ValidTeamMemberDomain
 from app.main.validators import (
     NoCommasInPlaceHolders,
@@ -13,6 +15,8 @@ from flask import g
 from notifications_utils.safe_https import HTTPSPolicyError, ResolvedAddress, SafeHTTPSClient
 from wtforms import ValidationError
 from wtforms.validators import StopValidation
+
+from tests.conftest import set_config
 
 
 @pytest.mark.parametrize("password", ["notification", "11111111", "kittykat", "blackbox"])
@@ -323,10 +327,13 @@ def test_callback_health_check_uses_safe_https_client(app_, mocker):
     safe_client.post.return_value = Mock(status_code=200)
     mocker.patch("app.main.validators.SafeHTTPSClient", return_value=safe_client)
     mocker.patch("app.main.validators.time.monotonic", side_effect=[10, 10.3])
+    legacy_post = mocker.patch("app.main.validators.requests.post")
 
     with app_.test_request_context():
-        validate_callback_url("https://callback.example/hook", "secret-token")
+        with set_config(app_, "FF_CALLBACK_SSRF_PROTECTION", True):  # TODO: REMOVE WHEN FF_CALLBACK_SSRF_PROTECTION IS REMOVED
+            validate_callback_url("https://callback.example/hook", "secret-token")
 
+    legacy_post.assert_not_called()
     safe_client.post.assert_called_once_with(
         "https://callback.example/hook",
         body='{"health_check": true}',
@@ -357,3 +364,91 @@ def test_unsafe_callback_destinations_are_rejected_before_connect(addresses, exp
 
     assert error.value.code == expected_code
     connector.connect.assert_not_called()
+
+
+# TODO: Remove the _REMOVE_FF tests and their helpers when FF_CALLBACK_SSRF_PROTECTION is removed
+def _legacy_response(status_code):
+    return Mock(status_code=status_code, elapsed=timedelta(seconds=0.3))
+
+
+@pytest.fixture
+def ssrf_protection_disabled(app_):
+    with app_.test_request_context():
+        with set_config(app_, "FF_CALLBACK_SSRF_PROTECTION", False):  # TODO: REMOVE WHEN FF_CALLBACK_SSRF_PROTECTION IS REMOVED
+            yield
+
+
+def test_legacy_callback_health_check_follows_redirects_REMOVE_FF(ssrf_protection_disabled, mocker):
+    legacy_post = mocker.patch("app.main.validators.requests.post", return_value=_legacy_response(200))
+    safe_client = mocker.patch("app.main.validators.SafeHTTPSClient")
+
+    validate_callback_url("https://callback.example/hook", "secret-token")
+
+    assert g.callback_response_time == 0.3
+    safe_client.assert_not_called()
+    legacy_post.assert_called_once_with(
+        url="https://callback.example/hook",
+        allow_redirects=True,
+        json={"health_check": True},
+        headers={"Content-Type": "application/json", "Authorization": "Bearer secret-token"},
+        timeout=2,
+    )
+
+
+@pytest.mark.parametrize(
+    "url, expected_message",
+    [
+        ("https://localhost/hook", "Enter a public URL. Localhost URLs cannot be used for callbacks."),
+        ("https://sub.localhost./hook", "Enter a public URL. Localhost URLs cannot be used for callbacks."),
+        ("https://127.0.0.2/hook", "Enter a public URL. Localhost URLs cannot be used for callbacks."),
+        ("https://[::1]/hook", "Enter a public URL. Localhost URLs cannot be used for callbacks."),
+        ("https://not a url", "Enter a URL that starts with https://"),
+    ],
+)
+def test_legacy_callback_validation_rejects_url_without_requesting_it_REMOVE_FF(
+    ssrf_protection_disabled, mocker, url, expected_message
+):
+    mocker.patch("app.main.validators.current_service", Mock(id="service-id"))
+    legacy_post = mocker.patch("app.main.validators.requests.post")
+
+    with pytest.raises(ValidationError) as error:
+        validate_callback_url(url, "secret-token")
+
+    assert str(error.value) == expected_message
+    legacy_post.assert_not_called()
+
+
+@pytest.mark.parametrize("status_code", [400, 404, 499])
+def test_legacy_callback_health_check_rejects_4xx_REMOVE_FF(ssrf_protection_disabled, mocker, status_code):
+    mocker.patch("app.main.validators.current_service", Mock(id="service-id"))
+    mocker.patch("app.main.validators.requests.post", return_value=_legacy_response(status_code))
+
+    with pytest.raises(ValidationError) as error:
+        validate_callback_url("https://callback.example/hook", "secret-token")
+
+    assert str(error.value) == (
+        f"Check your service is running and not using a proxy we cannot access. Received {status_code} response"
+    )
+
+
+@pytest.mark.parametrize("status_code", [500, 503])
+def test_legacy_callback_health_check_accepts_5xx_REMOVE_FF(ssrf_protection_disabled, mocker, status_code):
+    mocker.patch("app.main.validators.requests.post", return_value=_legacy_response(status_code))
+
+    validate_callback_url("https://callback.example/hook", "secret-token")
+
+    assert g.callback_response_time == 0.3
+
+
+def test_legacy_callback_health_check_failure_does_not_log_url_or_exception_REMOVE_FF(ssrf_protection_disabled, app_, mocker):
+    mocker.patch("app.main.validators.current_service", Mock(id="service-id"))
+    mocker.patch("app.main.validators.requests.post", side_effect=requests.ConnectionError("sensitive details"))
+    log_warning = mocker.patch.object(app_.logger, "warning")
+
+    with pytest.raises(ValidationError) as error:
+        validate_callback_url("https://callback.example/hook", "secret-token")
+
+    assert str(error.value) == "Check your service is running and not using a proxy we cannot access. Received unknown response"
+    log_warning.assert_called_once_with(
+        "Unable to create callback for service: service-id Error: Callback URL health check failed: ConnectionError"
+    )
