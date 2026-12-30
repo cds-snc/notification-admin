@@ -1,8 +1,12 @@
+import ipaddress
 import json
 import re
 import time
+from urllib.parse import urlparse
 
 import pwnedpasswords
+import requests
+import validators
 from flask import current_app, g
 from flask_babel import _
 from flask_babel import lazy_gettext as _l
@@ -179,6 +183,19 @@ class ValidCallbackUrl:
 
 
 def validate_callback_url(service_callback_url, bearer_token):
+    """Validate a callback URL, with or without SSRF protection depending on FF_CALLBACK_SSRF_PROTECTION.
+
+    Raises:
+        ValidationError: If the URL is not accepted as a callback URL.
+    """
+    # TODO: remove the legacy path when FF_CALLBACK_SSRF_PROTECTION is removed
+    if current_app.config["FF_CALLBACK_SSRF_PROTECTION"]:
+        _validate_callback_url_with_ssrf_protection(service_callback_url, bearer_token)
+    else:
+        _validate_callback_url_legacy(service_callback_url, bearer_token)
+
+
+def _validate_callback_url_with_ssrf_protection(service_callback_url, bearer_token):
     """Validate a callback URL by sending a policy-enforced health-check POST.
 
     The shared safe HTTPS client validates the URL and all DNS answers immediately
@@ -243,6 +260,78 @@ def _callback_policy_error_message(code):
     }:
         return _l("Enter a valid HTTPS callback URL.")
     return _l("This callback URL cannot be used. Check the URL and try again.")
+
+
+# TODO: remove _is_localhost_url and _validate_callback_url_legacy when FF_CALLBACK_SSRF_PROTECTION is removed
+def _is_localhost_url(url):
+    """Check if a URL references localhost or a loopback address."""
+    try:
+        parsed = urlparse(url)
+        hostname = (parsed.hostname or "").rstrip(".")
+        if hostname == "localhost" or hostname.endswith(".localhost"):
+            return True
+        try:
+            return ipaddress.ip_address(hostname).is_loopback
+        except ValueError:
+            return False
+    except Exception:
+        return False
+
+
+def _validate_callback_url_legacy(service_callback_url, bearer_token):
+    """Validates a callback URL, checking that it is https and by sending a POST request to the URL with a health_check parameter.
+    4xx responses are considered invalid. 5xx responses are considered valid as it indicates there is at least a service running
+    at the URL, and we are sending a payload that the service will not understand.
+
+    Args:
+        service_callback_url (str): The url to validate.
+        bearer_token (str): The bearer token to use in the request, specified by the user requesting callbacks.
+
+    Raises:
+        ValidationError: If the URL is not HTTPS or the http response is 4xx.
+    """
+    if _is_localhost_url(service_callback_url):
+        current_app.logger.warning(
+            f"Unable to create callback for service: {current_service.id} Error: Localhost callback URLs are not allowed"
+        )
+        raise ValidationError(_l("Enter a public URL. Localhost URLs cannot be used for callbacks."))
+
+    if not validators.url(service_callback_url):
+        current_app.logger.warning(
+            f"Unable to create callback for service: {current_service.id} Error: Invalid callback URL format"
+        )
+        raise ValidationError(_l("Enter a URL that starts with https://"))
+
+    try:
+        response = requests.post(
+            url=service_callback_url,
+            allow_redirects=True,
+            json={"health_check": True},
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {bearer_token}"},
+            timeout=2,
+        )
+
+        g.callback_response_time = response.elapsed.total_seconds()
+
+        if response.status_code < 500 and response.status_code >= 400:
+            current_app.logger.warning(
+                f"Unable to create callback for service: {current_service.id} Error: Callback URL returned HTTP {response.status_code}"
+            )
+            raise ValidationError(
+                _l("Check your service is running and not using a proxy we cannot access. Received {} response").format(
+                    response.status_code
+                )
+            )
+
+    except requests.RequestException as e:
+        current_app.logger.warning(
+            f"Unable to create callback for service: {current_service.id} Error: Callback URL health check failed: {type(e).__name__}"
+        )
+        raise ValidationError(
+            _l("Check your service is running and not using a proxy we cannot access. Received {} response").format(
+                getattr(e.response, "status_code", "unknown")
+            )
+        ) from e
 
 
 def validate_email_from(form, field):

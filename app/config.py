@@ -109,6 +109,7 @@ class Config(object):
     FF_REPORT_API = env.bool("FF_REPORT_API", False)
     FF_DATA_RATES_NOTICE = env.bool("FF_DATA_RATES_NOTICE", False)
     FF_TEMPLATE_EMAIL_BRANDING = env.bool("FF_TEMPLATE_EMAIL_BRANDING", False)
+    FF_CALLBACK_SSRF_PROTECTION = env.bool("FF_CALLBACK_SSRF_PROTECTION", False)
 
     # OTEL Configuration
     ENABLE_CLIENT_SIDE_OTEL = env.bool("ENABLE_CLIENT_SIDE_OTEL", False)
@@ -225,6 +226,7 @@ class Development(Config):
     VITE_HMR_ENABLED = env.bool("VITE_HMR_ENABLED", True)
     DEBUG_KEY = "debug"
     FF_REPORT_API = env.bool("FF_REPORT_API", False)
+    FF_CALLBACK_SSRF_PROTECTION = env.bool("FF_CALLBACK_SSRF_PROTECTION", True)
     MOU_BUCKET_NAME = "notify.tools-mou"
     ONE_CLICK_UNSUB_ALL_SERVICES = True
     REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
@@ -285,6 +287,7 @@ class ProductionFF(Config):
     FF_REPORT_API = False
     FF_DATA_RATES_NOTICE = False
     FF_TEMPLATE_EMAIL_BRANDING = False
+    FF_CALLBACK_SSRF_PROTECTION = False
 
 
 class Production(Config):
