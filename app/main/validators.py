@@ -2,11 +2,8 @@ import ipaddress
 import json
 import re
 import time
-from urllib.parse import urlparse
 
 import pwnedpasswords
-import requests
-import validators
 from flask import current_app, g
 from flask_babel import _
 from flask_babel import lazy_gettext as _l
@@ -288,7 +285,8 @@ def _validate_callback_url_legacy(service_callback_url, bearer_token):
         bearer_token (str): The bearer token to use in the request, specified by the user requesting callbacks.
 
     Raises:
-        ValidationError: If the URL is not HTTPS or the http response is 4xx.
+        ValidationError: If the URL is rejected by the safe HTTPS policy, the
+            health check cannot reach it, or it returns a 3xx or 4xx response.
     """
     if _is_localhost_url(service_callback_url):
         current_app.logger.warning(
@@ -303,17 +301,17 @@ def _validate_callback_url_legacy(service_callback_url, bearer_token):
         raise ValidationError(_l("Enter a URL that starts with https://"))
 
     try:
-        response = requests.post(
-            url=service_callback_url,
-            allow_redirects=True,
-            json={"health_check": True},
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer {bearer_token}"},
-            timeout=2,
-        )
+        start = time.monotonic()
+        with SafeHTTPSClient() as client:
+            response = client.post(
+                service_callback_url,
+                body=json.dumps({"health_check": True}),
+                headers={"Content-Type": "application/json", "Authorization": f"Bearer {bearer_token}"},
+                timeout=2,
+            )
+        g.callback_response_time = time.monotonic() - start
 
-        g.callback_response_time = response.elapsed.total_seconds()
-
-        if response.status_code < 500 and response.status_code >= 400:
+        if 300 <= response.status_code < 500:
             current_app.logger.warning(
                 f"Unable to create callback for service: {current_service.id} Error: Callback URL returned HTTP {response.status_code}"
             )
@@ -323,7 +321,7 @@ def _validate_callback_url_legacy(service_callback_url, bearer_token):
                 )
             )
 
-    except requests.RequestException as e:
+    except HTTPSPolicyError as e:
         current_app.logger.warning(
             f"Unable to create callback for service: {current_service.id} Error: Callback URL health check failed: {type(e).__name__}"
         )
