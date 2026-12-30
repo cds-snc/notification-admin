@@ -16,16 +16,20 @@ notify_url = f"https://{gc_articles_api}/wp-json"
 endpoint = "wp/v2/pages"
 request_url = f"{notify_url}/{endpoint}"
 
-mock_redis_obj = MockRedis()
-mock_redis_method = MagicMock()
-mock_redis_method.get = Mock(side_effect=mock_redis_obj.get)
-mock_redis_method.set = Mock(side_effect=mock_redis_obj.set)
-
 response_json = json.dumps({"content": {"rendered": "The Content"}, "title": {"rendered": "The Title"}})
 cache_key = f"{GC_ARTICLES_FALLBACK_CACHE_PREFIX}{endpoint}/en/mypage"
 
 
+def _mock_redis_method(cache=None):
+    mock_redis_obj = MockRedis(cache) if cache is not None else MockRedis()
+    mock_redis_method = MagicMock()
+    mock_redis_method.get = Mock(side_effect=mock_redis_obj.get)
+    mock_redis_method.set = Mock(side_effect=mock_redis_obj.set)
+    return mock_redis_method
+
+
 def test_save_to_long_term_cache(app_, mocker):
+    mock_redis_method = _mock_redis_method()
     mocker.patch("app.articles.api.redis_client", mock_redis_method)
 
     with app_.test_request_context():
@@ -41,6 +45,7 @@ def test_save_to_long_term_cache(app_, mocker):
 
 
 def test_dont_cache_on_404(app_, mocker):
+    mock_redis_method = _mock_redis_method()
     mocker.patch("app.articles.api.redis_client", mock_redis_method)
 
     with app_.test_request_context():
@@ -56,10 +61,7 @@ def test_dont_cache_on_404(app_, mocker):
 def test_retrieve_existing_from_fallback_cache_on_http_error(app_, mocker):
     redis_cache = {cache_key: json.dumps(response_json)}
 
-    mock_redis_obj = MockRedis(redis_cache)
-    mock_redis_method = MagicMock()
-    mock_redis_method.get = Mock(side_effect=mock_redis_obj.get)
-    mock_redis_method.set = Mock(side_effect=mock_redis_obj.set)
+    mock_redis_method = _mock_redis_method(redis_cache)
     mocker.patch("app.articles.api.redis_client", mock_redis_method)
 
     with app_.test_request_context():
