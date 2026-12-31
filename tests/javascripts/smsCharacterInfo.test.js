@@ -52,7 +52,7 @@ function buildDOM({ prefix = "", initialContent = "", limit = "612" } = {}) {
 beforeAll(() => {
   jest.useFakeTimers();
 
-  // Mirror the APP_PHRASES values set by Flask in main_template.html
+  // Mirror the APP_PHRASES values set by Flask in layouts/base.html
   window.APP_PHRASES = {
     sms_estimate: "Estimate: {} text message parts.",
     sms_estimate_one: "Estimate: 1 text message part.",

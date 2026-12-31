@@ -1,0 +1,84 @@
+{# App sidebar: main navigation for signed-in users, replacing the horizontal header nav. Below md it collapses behind a menu button. #}
+
+<aside class="md:w-[15rem] md:shrink-0">
+  <div class="flex flex-col gap-gutter p-gutterHalf md:pr-0 md:py-gutter md:sticky md:top-0 md:max-h-screen md:overflow-y-auto">
+    <nav class="relative" aria-label="{{ _('Main menu') }}">
+      <button
+        id="menu"
+        data-testid="main-menu-button"
+        type="button"
+        aria-expanded="false"
+        aria-haspopup="true"
+        class="nav-menu-item md:hidden bg-blue text-white focus:text-black justify-center px-4 w-full"
+        data-module="menu"
+        data-menu-type="hybrid"
+        aria-controls="app-sidebar-links">
+        {{ _("Menu") }}
+        <i aria-hidden="true" class="fa-solid fa-angle-down"></i>
+      </button>
+      <ul id="app-sidebar-links" data-testid="main-menu-links" class="hidden max-md:min-w-full menu-overlay md:flex flex-col" role="menu">
+        {% for key, item in header_navigation.get_nav().items() %}
+        {# Controller in navigation.py #}
+          {% if item.context or item.context is undefined %}
+            <li>
+              <a
+                {% if item.id_key %}id="{{ item.id_key }}"{% endif %}
+                href="{{ item.url or url_for('main.' + item.view) }}"
+                class="app-sidebar-link"
+                {% if item.external %}target="_blank"{% endif %}
+                {% if header_navigation.is_selected(key) %}aria-current="page"{% endif %}
+              >{{ item.label }}
+                {% if item.external %}<i aria-hidden="true" class="fa-solid fa-arrow-up-right-from-square"></i>{% endif %}
+              </a>
+            </li>
+          {% endif %}
+        {% endfor %}
+      </ul>
+    </nav>
+
+    {% if platform_admin_view_ind and current_user.platform_admin %}
+      <nav class="relative" aria-label="{{ _('Admin tools') }}">
+        <h2 class="hidden md:block mb-2 px-gutterHalf text-xs font-normal text-gray-700">{{ _("Admin tools") }}</h2>
+        <button
+          id="admin-menu"
+          type="button"
+          aria-expanded="false"
+          aria-haspopup="true"
+          class="nav-menu-item md:hidden bg-gray-200 justify-center px-4 w-full"
+          data-module="menu"
+          data-menu-type="hybrid"
+          aria-controls="admin-menu-links">
+          {{ _("Admin tools") }}
+          <i aria-hidden="true" class="fa-solid fa-angle-down"></i>
+        </button>
+        <ul id="admin-menu-links" class="hidden max-md:min-w-full menu-overlay md:flex flex-col" role="menu">
+          {% for link_text, view in [
+            ('Your services', 'choose_account'),
+            ('Live services', 'live_services'),
+            ('Trial services', 'trial_services'),
+            ('Organisations', 'organisations'),
+            ('Live API keys', 'live_api_keys'),
+            ('Email branding', 'email_branding'),
+            ('Template categories', 'template_categories'),
+            ('Search for service', 'find_services_by_name'),
+            ('Search for user', 'find_users_by_email'),
+            ('Search for ids', 'find_ids'),
+            ('Email complaints', 'platform_admin_list_complaints'),
+            ('Reports', 'platform_admin_reports'),
+            ('Inbound SMS numbers', 'inbound_sms_admin'),
+            ('Providers', 'view_providers'),
+            ('Clear cache', 'clear_cache'),
+          ] %}
+            <li>
+              <a
+                href="{{ url_for('main.'+view) }}"
+                class="app-sidebar-link"
+                {% if admin_navigation.is_selected(view) %}aria-current="page"{% endif %}
+              >{{ _(link_text) }}</a>
+            </li>
+          {% endfor %}
+        </ul>
+      </nav>
+    {% endif %}
+  </div>
+</aside>

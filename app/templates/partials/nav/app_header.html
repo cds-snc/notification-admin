@@ -1,0 +1,41 @@
+{# App header: replaces the GC (FIP) header for signed-in users. Full width, Notify branding and current service on the left, account and language on the right. #}
+{% from "components/badge.html" import badge %}
+
+<div class="flex flex-wrap items-center gap-x-gutter gap-y-2 px-gutterHalf md:px-gutter py-3 bg-gray-100">
+  <div id="skiplink-container">
+    <a href="#main_content" class="skiplink px-2 py-2">{{ _('Skip to main content') }}</a>
+  </div>
+  <a href="/" class="app-header-home flex shrink-0 items-center gap-3 text-blue">
+    <img alt="" aria-hidden="true" width="36" height="36" src="{{ asset_url('images/notify.svg') }}" />
+    <span id="gc-title" class="text-smaller font-bold">{{ _("GC Notify") }}</span>
+  </a>
+  {# Service name sits in the full-width bar so long names can wrap instead of squeezing the sidebar. #}
+  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 flex-1 min-w-0 basis-[16rem] text-smaller text-black break-words">
+    {% if current_user.has_permissions() or platform_admin_view_ind %}
+      <span class="min-w-0 text-pretty">{{ _('Admin panel') if platform_admin_view_ind else current_service.name }}</span>
+      {% if current_user.has_permissions() and not platform_admin_view_ind and current_service.trial_mode %}
+        <a
+          class="app-header-trial flex shrink-0 gap-2 items-baseline text-xs"
+          href="{{ url_for('main.request_to_go_live', service_id=current_service.id) }}">
+            {{ badge(_('Trial'), variant='blue', id='live-banner') }}
+            {% if current_service.pending_live %}
+              {{ _('Request being reviewed') }}
+            {% else %}
+              {{ _('Request to go live') }}
+            {% endif %}
+        </a>
+      {% endif %}
+    {% endif %}
+  </div>
+  <nav aria-label="{{ _('Your account and language') }}" class="flex ml-auto">
+    <ul class="flex gap-gutterHalf">
+      {% include 'partials/nav/account_menu.html' %}
+      {% set set_lang_url = lang_url or request.full_path.rstrip('?') %}
+      <li>
+        <a id="header-lang" href="{{ url_for('main.set_lang') ~ '?from=' ~ set_lang_url }}" lang="{{_('fr-CA')}}" class="nav-menu-item">
+          {{_('Français')}}
+        </a>
+      </li>
+    </ul>
+  </nav>
+</div>

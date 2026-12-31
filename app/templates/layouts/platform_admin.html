@@ -1,0 +1,11 @@
+{# Platform admin layout: Notify team tools. The admin tools menu is rendered in the app sidebar. #}
+{% extends  "layouts/admin.html" %}
+{% from "components/textbox.html" import textbox %}
+{% from "components/checkbox.html" import checkbox %}
+{% from "components/page-footer.html" import page_footer %}
+{% set platform_admin_view_ind = True %}
+{% block maincolumn_content %}
+
+  {% block platform_admin_content %}{% endblock %}
+
+{% endblock %}

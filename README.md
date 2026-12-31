@@ -188,7 +188,7 @@ _('Your text here')
 For JavaScript
 
 ```
-// add your text to main_template
+// add your text to layouts/base.html
 window.APP_PHRASES = {
   now: "{{ _('Now') }}",
 }
@@ -484,7 +484,7 @@ _("Votre texte ici")
 Pour JavaScript
 
 ```
-// ajoutez votre texte au main_template
+// ajoutez votre texte à layouts/base.html
 window.APP_PHRASES = {
   now: "{{ _('Now') }}",
 }

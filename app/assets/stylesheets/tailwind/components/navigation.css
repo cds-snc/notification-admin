@@ -124,6 +124,39 @@
     @apply border-gray-300;
   }
 
+  /* Signed-in app shell (partials/nav/app_header.html, app_sidebar.html) */
+  .app-sidebar-link,
+  .app-header-home,
+  .app-header-trial {
+    @apply no-underline;
+  }
+  .app-sidebar-link:link,
+  .app-sidebar-link:visited,
+  .app-header-home:link,
+  .app-header-home:visited,
+  .app-header-trial:link,
+  .app-header-trial:visited {
+    @apply no-underline text-blue;
+  }
+  .app-sidebar-link {
+    @apply flex items-center gap-2 w-full py-2 px-gutterHalf rounded text-small font-normal border-0;
+  }
+  .app-sidebar-link:hover {
+    @apply bg-gray-100;
+  }
+  .app-sidebar-link[aria-current="page"] {
+    @apply bg-blue-200 text-blue;
+  }
+  /* The open mobile menu adds left borders to its links; the sidebar doesn't use them */
+  .menu-overlay:not(.hidden) .app-sidebar-link {
+    @apply border-0;
+  }
+  .app-header-home:focus,
+  .app-header-trial:focus,
+  .app-sidebar-link:focus {
+    @apply bg-yellow text-black outline-none shadow-focusLine2;
+  }
+
   .menu-divider {
     width: 102px;
     height: 1px;
