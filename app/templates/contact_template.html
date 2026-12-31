@@ -1,9 +1,13 @@
+{# Contact layout: multi-step contact form wrapped in the admin layout. #}
 {% extends  "admin_template.html" %}
 {% from "components/form.html" import form_wrapper %}
 {% from "components/page-footer.html" import page_footer %}
 {% from "components/page-header.html" import page_header %}
 {% from "components/radios.html" import radios %}
 {% from "components/textbox.html" import textbox %}
+
+{# Public page: keep the GC header and centred layout, even for signed-in users. #}
+{% set public_page = True %}
 
 {% block per_page_title %}
   {{ _("Contact us") }}

@@ -1,6 +1,10 @@
+{# Content layout: informational pages (terms, pricing, guidance), with optional sub-navigation. #}
 {% extends  "admin_template.html" %}
 {% from "components/sub-navigation.html" import sub_navigation %}
 {% from "components/page-header.html" import page_header %}
+
+{# Public page: keep the GC header and centred layout, even for signed-in users. #}
+{% set public_page = True %}
 
 {% block per_page_title %}
   {{ content_page_title }}

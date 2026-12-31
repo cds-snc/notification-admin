@@ -1,10 +1,13 @@
 {% from "components/buttons.html" import nav_button, secondary_button_transparent_white %}
 {% from "components/links.html" import nav_link_dark, nav_link_light with context %}
 
+{# Signed-in app shell: full-width, left-aligned footer without the GC wordmark. #}
+{% set footer_container = 'px-gutterHalf md:px-gutter' if app_shell else 'container px-gutterHalf' %}
+
 <footer>
   <div class="bg-blue">
-    <nav id="footer-primary" class="container px-gutterHalf" aria-label="{{ _('General information') }}">
-      <div class="py-24 grid lg:grid-cols-3 md:grid-cols-2 smaller:grid-cols-1 gap-x-gutter gap-y-gutterAndAHalf">
+    <nav id="footer-primary" class="{{ footer_container }}" aria-label="{{ _('General information') }}">
+      <div class="py-24 grid lg:grid-cols-3 md:grid-cols-2 gap-x-gutter gap-y-gutterAndAHalf">
         <div class="grid grid-cols-1 gap-y-1 auto-rows-min place-items-start">
           <span class="text-white text-base font-bold mb-gutterHalf">{{ _("About") }}</span>
           {% if nav_items %}
@@ -58,7 +61,7 @@
   <div class="bg-gray">
     <nav
       id="footer-secondary"
-      class="container px-gutterHalf
+      class="{{ footer_container }}
        grid lg:grid-cols-3 md:grid-cols-3 sm:grid-cols-1 gap-16 md:gap-4 py-24"
       aria-label="{{ _('Legal information') }}">
 
@@ -95,6 +98,7 @@
         </div>
       </div>
 
+      {% if not app_shell %}
       <div class="sm:self-start md:self-end lg:self-center col-span-1">
         <img
           alt="{{ _('Government of Canada') }}"
@@ -103,6 +107,7 @@
           width="150"
         />
       </div>
+      {% endif %}
     </nav>
   </div>
 </footer>

@@ -1,3 +1,6 @@
+{# Base layout: HTML document shell (head, GC header, footer, scripts). Every page ultimately extends this. #}
+{# Signed-in users get the full-width app shell (Notify header, sidebar nav); public pages opt out with `public_page`. #}
+{% set app_shell = current_user.is_authenticated and not public_page %}
 {% block top_of_page %}{% endblock %}
 <!DOCTYPE html>
 <!--[if lt IE 9]><html class="lte-ie8" lang="{{ current_lang|default('en') }}"><![endif]-->
@@ -193,9 +196,13 @@
   {% include 'components/preview-banner.html' %}
 {% endif %}
 
-{% include 'partials/nav/gc_header.html' %}
+{% if app_shell %}
+  {% include 'partials/nav/app_header.html' %}
+{% else %}
+  {% include 'partials/nav/gc_header.html' %}
 
-{% include 'partials/nav/gc_header_nav.html' %}
+  {% include 'partials/nav/gc_header_nav.html' %}
+{% endif %}
 
 </header>
 {% endblock %}

@@ -1,0 +1,42 @@
+{# App header: replaces the GC (FIP) header for signed-in users. Full width, Notify branding and current service on the left, account and language on the right. #}
+{% from "components/badge.html" import badge %}
+
+<div id="skiplink-container" class="px-gutterHalf md:px-gutter">
+  <a href="#main_content" class="skiplink px-2 py-2">{{ _('Skip to main content') }}</a>
+</div>
+<div class="app-header-main app-shell-grid flex md:grid flex-wrap items-center gap-x-gutter md:gap-x-0 gap-y-2 px-gutterHalf md:px-0 pb-0 pt-3 bg-gray-100">
+  <a href="/" class="app-header-home flex shrink-0 items-center gap-3 text-blue border-0 md:px-gutter md:-mt-3">
+    <img alt="" aria-hidden="true" width="24" height="24" src="{{ asset_url('images/notify.svg') }}" />
+    <span id="gc-title" class="text-smaller">{{ _("GC Notify") }}</span>
+  </a>
+  <nav aria-label="{{ _('Your account and language') }}" class="flex ml-auto md:pr-gutter">
+    <ul class="flex gap-gutterHalf">
+      {% include 'partials/nav/account_menu.html' %}
+      {% set set_lang_url = lang_url or request.full_path.rstrip('?') %}
+      <li>
+        <a id="header-lang" href="{{ url_for('main.set_lang') ~ '?from=' ~ set_lang_url }}" lang="{{_('fr-CA')}}" class="nav-menu-item">
+          {{_('Français')}}
+        </a>
+      </li>
+    </ul>
+  </nav>
+</div>
+{% if platform_admin_view_ind or (current_user.has_permissions() and current_service and current_service.name) %}
+    <div class="md:col-start-2 min-w-0 px-gutter md:pr-gutter py-5 border-b-1">
+      <div class="app-header-service flex flex-wrap items-center gap-x-4 gap-y-1 min-w-0 text-smaller text-black break-words">
+        <span class="min-w-0 text-title">{{ _('Admin panel') if platform_admin_view_ind else current_service.name }}</span>
+        {% if current_user.has_permissions() and not platform_admin_view_ind and current_service.trial_mode %}
+          <a
+            class="app-header-trial flex shrink-0 max-w-full gap-2 items-baseline text-xs"
+            href="{{ url_for('main.request_to_go_live', service_id=current_service.id) }}">
+              {{ badge(_('Trial'), variant='blue', id='live-banner') }}
+              {% if current_service.pending_live %}
+                {{ _('Request being reviewed') }}
+              {% else %}
+                {{ _('Request to go live') }}
+              {% endif %}
+          </a>
+        {% endif %}
+      </div>
+    </div>
+{% endif %}

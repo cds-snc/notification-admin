@@ -97,7 +97,7 @@
     @apply border-2 border-gray-300 bg-white p-gutterHalf rounded-lg;
   }
   #examples blockquote {
-    @apply max-w-screen-smaller;
+    @apply max-w-[375px];
   }
   #examples blockquote p {
     @apply m-0;

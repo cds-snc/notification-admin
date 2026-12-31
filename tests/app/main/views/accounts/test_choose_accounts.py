@@ -83,6 +83,8 @@ def test_choose_account_should_show_choose_accounts_page(
     resp = client_request.get("main.choose_account")
     page = resp.find("div", {"id": "main_content"}).main
 
+    assert "text-title" in resp.select_one(".app-header-home #gc-title")["class"]
+    assert resp.select_one(".app-header-service") is None
     assert normalize_spaces(page.h1.text) == "Your services"
     outer_list_items = page.select("nav ul")[0].select("li")
 
