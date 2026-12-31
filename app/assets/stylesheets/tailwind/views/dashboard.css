@@ -34,6 +34,10 @@
     overflow-wrap: break-word;
     @apply text-small leading-tight font-normal block pointer-events-none text-gray-grey1;
   }
+  /* The hint overlaps the link but is its sibling, so it can't inherit the focus colours */
+  a.file-list-filename:focus-visible + .file-list-hint {
+    @apply bg-blue-500 text-white;
+  }
 
   .failure-highlight {
     @apply text-smaller leading-tight font-bold text-red;
