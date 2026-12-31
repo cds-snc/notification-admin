@@ -404,7 +404,7 @@ Create minimal Jinja2 templates for each view. Templates extend the base layout:
 **List template** (`app/templates/views/<entity>/<entities>.html`):
 
 ```html
-{% extends "layouts/admin.html" %}
+{% extends "admin_template.html" %}
 
 {% block service_page_title %}
   {{ _('Entities') }}
@@ -449,7 +449,7 @@ Create minimal Jinja2 templates for each view. Templates extend the base layout:
 **Create/Edit form template** (`app/templates/views/<entity>/create.html`):
 
 ```html
-{% extends "layouts/admin.html" %}
+{% extends "admin_template.html" %}
 {% from "components/form.html" import form_wrapper %}
 
 {% block service_page_title %}
@@ -467,7 +467,7 @@ Create minimal Jinja2 templates for each view. Templates extend the base layout:
 ```
 
 Template rules:
-- Extend `"layouts/admin.html"` for service-scoped pages.
+- Extend `"admin_template.html"` for service-scoped pages.
 - Use `{{ _('...') }}` for all user-visible strings (translations).
 - Use `url_for('main.<endpoint>', service_id=current_service.id, ...)` for links.
 - Use Notify's form macros from `"components/form.html"`.

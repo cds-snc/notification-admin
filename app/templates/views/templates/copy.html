@@ -2,7 +2,7 @@
 {% from "components/live-search.html" import live_search %}
 {% from "components/empty-list.html" import empty_list  %}
 
-{% extends "layouts/admin.html" %}
+{% extends "admin_template.html" %}
 
 {% block service_page_title %}
   {{ _('Copy an existing template') }} {{ _("into") }} {{ current_service.name }}

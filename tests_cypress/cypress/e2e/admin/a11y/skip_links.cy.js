@@ -1,5 +1,7 @@
 /// <reference types="cypress" />
 
+import { getServiceID } from "../../../support/utils";
+
 describe("Skip Links Accessibility", () => {
   const pages = [
     { url: `/`, name: "Home" },
@@ -47,6 +49,55 @@ describe("Skip Links Accessibility", () => {
           $el.closest('#main_content, #main-content, main, [role="main"]')
             .length > 0
         );
+      });
+
+      describe("Service header layout", () => {
+        beforeEach(() => {
+          cy.login();
+          cy.visit(`/services/${getServiceID("CYPRESS")}`);
+        });
+
+        [320, 768, 1024, 1440].forEach((width) => {
+          it(`keeps the service name aligned at ${width}px, including when the skip link is focused`, () => {
+            cy.viewport(width, 900);
+            const checkAlignment = () => {
+              cy.get(".app-header-service").then(($service) => {
+                cy.get("#main_content main").then(($main) => {
+                  const main = $main[0];
+                  const mainTextLeft = main.getBoundingClientRect().left + parseFloat(getComputedStyle(main).paddingLeft);
+                  expect($service[0].getBoundingClientRect().left).to.be.closeTo(mainTextLeft, 1);
+                });
+              });
+            };
+
+            checkAlignment();
+            cy.get("body").press(Cypress.Keyboard.Keys.TAB);
+            cy.focused().should("have.attr", "href", "#main_content").and("be.visible");
+            cy.focused().then(($skipLink) => {
+              cy.get(".app-header-home").then(($home) => {
+                expect($skipLink[0].getBoundingClientRect().bottom).to.be.at.most($home[0].getBoundingClientRect().top);
+              });
+            });
+            checkAlignment();
+            cy.focused().click();
+            cy.focused().should("have.id", "main_content");
+
+            cy.get(".app-header-main").then(($header) => {
+              const headerBounds = $header[0].getBoundingClientRect();
+              const navLeft = $header.find("nav")[0].getBoundingClientRect().left;
+              cy.get(".app-header-service > span").first().invoke("text", "LongServiceName".repeat(30));
+              cy.get(".app-header-service").then(($service) => {
+                expect($service[0].getBoundingClientRect().top).to.be.at.least(headerBounds.bottom);
+                expect($header[0].getBoundingClientRect().height).to.equal(headerBounds.height);
+                expect($header.find("nav")[0].getBoundingClientRect().left).to.equal(navLeft);
+              });
+            });
+            checkAlignment();
+            cy.document().then((doc) => {
+              expect(doc.documentElement.scrollWidth).to.be.at.most(doc.documentElement.clientWidth);
+            });
+          });
+        });
       });
     });
   });

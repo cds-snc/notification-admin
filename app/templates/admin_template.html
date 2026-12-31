@@ -1,5 +1,5 @@
 {# Admin layout: default page layout for the GC Notify interface, with the main content column. #}
-{% extends "layouts/base.html" %}
+{% extends "main_template.html" %}
 {% from "components/banner.html" import banner %}
 {% from "components/tou-prompt.html" import tou_prompt with context %}
 
@@ -17,7 +17,7 @@
 
 {% block content %}
   {% if app_shell %}
-  <div class="flex flex-col md:flex-row flex-grow w-full">
+  <div class="app-shell-grid flex md:grid flex-col flex-grow w-full">
     {% include 'partials/nav/app_sidebar.html' %}
   {% endif %}
   <div id="main_content" class="{{ 'min-w-0 px-gutterHalf md:pr-gutter' if app_shell else 'container px-gutterHalf' }} contain-floats flex-grow" tabindex="-1">

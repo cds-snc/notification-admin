@@ -566,6 +566,7 @@ def test_show_live_banner(
 
     live_banner = page.find(id="live-banner")
     assert live_banner.text.strip() == "Trial"
+    assert live_banner.find_parent(class_="app-header-service")
 
 
 @pytest.mark.parametrize(

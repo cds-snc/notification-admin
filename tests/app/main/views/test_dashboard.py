@@ -132,6 +132,25 @@ def test_redirect_caseworkers_to_templates(
     )
 
 
+def test_service_header_uses_smaller_notify_title(
+    client_request,
+    active_user_with_permissions,
+    mock_get_service_templates,
+    mock_get_jobs,
+    mock_get_template_statistics,
+    mock_get_service_statistics,
+):
+    client_request.login(active_user_with_permissions)
+
+    page = client_request.get("main.service_dashboard", service_id=SERVICE_ONE_ID)
+
+    assert "text-smaller" in page.select_one(".app-header-home #gc-title")["class"]
+    service_header = page.select_one(".app-header-service")
+    assert service_header.find("span").get_text(strip=True)
+    assert service_header.find_previous(class_="app-header-main")
+    assert not page.select_one(".app-header-main .app-header-service")
+
+
 @pytest.mark.parametrize(
     "permissions, text_in_page, text_not_in_page",
     [
